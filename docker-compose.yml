@@ -67,6 +67,7 @@ services:
       redis:
         condition: service_healthy  # 等待 redis 健康检查通过后再启动
     environment:
+      TZ: Asia/Shanghai  # 容器内时区：宿主机设置不会自动传给容器，JVM 默认时区依赖此变量
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/afs?stringtype=unspecified  # JDBC 连接
       SPRING_DATASOURCE_USERNAME: postgres
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD}

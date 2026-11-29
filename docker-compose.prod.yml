@@ -65,6 +65,7 @@ services:
       redis:
         condition: service_healthy
     environment:
+      TZ: Asia/Shanghai  # 容器内时区：宿主机时区不会自动传给容器，否则 JVM 按 UTC 记录消息时间
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB}?stringtype=unspecified
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD}
