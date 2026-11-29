@@ -11,6 +11,7 @@
       <div v-if="msg.content" class="message-content" :class="{ streaming: loading }">
         <div class="markdown-body" v-html="renderedContent"></div>
       </div>
+      <div v-if="msg.role === 'user' && formattedTime" class="message-time">{{ formattedTime }}</div>
       <div v-if="!loading && msg.sources && msg.sources.length > 0" class="message-sources">
         <div class="sources-header" @click="$emit('toggle-sources')">
           <span class="sources-title">
@@ -77,6 +78,25 @@ md.renderer.rules.link_open = (tokens, idx, options, env, self) => {
 }
 
 const renderedContent = computed(() => md.render(props.msg.content || ''))
+
+// 时间展示规则：今天只显示时分，昨天加"昨天"，更早显示月日；跨年再补年份
+const pad = (n) => String(n).padStart(2, '0')
+const isSameDay = (a, b) =>
+  a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate()
+
+const formatTime = (value) => {
+  const date = value instanceof Date ? value : new Date(value)
+  if (Number.isNaN(date.getTime())) return ''
+  const time = `${pad(date.getHours())}:${pad(date.getMinutes())}`
+  const now = new Date()
+  if (isSameDay(date, now)) return time
+  const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1)
+  if (isSameDay(date, yesterday)) return `昨天 ${time}`
+  const monthDay = `${date.getMonth() + 1}月${date.getDate()}日 ${time}`
+  return date.getFullYear() === now.getFullYear() ? monthDay : `${date.getFullYear()}年${monthDay}`
+}
+
+const formattedTime = computed(() => formatTime(props.msg.createTime))
 </script>
 
 <style scoped>
@@ -180,6 +200,14 @@ const renderedContent = computed(() => md.render(props.msg.content || ''))
   border-radius: 16px;
   padding: 10px 16px;
   max-width: 70%;
+}
+
+/* 发送时间：气泡下方右对齐的浅灰小字 */
+.message-time {
+  margin-top: 6px;
+  font-size: 12px;
+  line-height: 1;
+  color: #a8abb2;
 }
 
 .markdown-body {
