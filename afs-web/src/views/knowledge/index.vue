@@ -25,8 +25,8 @@
       </template>
       <template #right>
         <template v-if="isAdmin">
-          <el-button type="primary" @click="showAddDialog">+ 新增知识</el-button>
-          <el-button type="success" @click="showUploadDialog">📎 上传文档</el-button>
+          <el-button type="primary" :icon="Plus" @click="showAddDialog">新增知识</el-button>
+          <el-button type="primary" plain :icon="Upload" @click="showUploadDialog">上传文档</el-button>
         </template>
       </template>
     </FilterBar>
@@ -54,7 +54,7 @@
     </div>
 
     <el-empty v-if="knowledgeList.length === 0 && searchMode === 'keyword'" description="暂无知识内容">
-      <el-button v-if="isAdmin" type="primary" @click="showUploadDialog">上传文档</el-button>
+      <el-button v-if="isAdmin" type="primary" :icon="Upload" @click="showUploadDialog">上传文档</el-button>
     </el-empty>
 
     <KnowledgeFormDialog
@@ -83,6 +83,7 @@
 <script setup>
 import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { Plus, Upload } from '@element-plus/icons-vue'
 import {
   getAllKnowledge,
   getKnowledgeByCategory,

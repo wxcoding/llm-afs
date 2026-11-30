@@ -1,30 +1,27 @@
 <template>
   <el-dialog :model-value="visible" title="上传文档" width="600px" @update:model-value="$emit('update:visible', $event)">
-    <div class="upload-tip">
-      <el-alert type="info" :closable="false">
-        <template #title>
-          支持的文件格式：PDF、Word（.doc/.docx）、Markdown（.md）、Excel（.xls/.xlsx）、文本文件（.txt）
-        </template>
-      </el-alert>
-    </div>
-    <el-form label-width="80px" style="margin-top: 16px">
-      <el-form-item label="上传文件">
-        <el-upload
-          class="upload-component"
-          :auto-upload="false"
-          :limit="10"
-          :on-change="handleFileChange"
-          :on-remove="handleFileRemove"
-          :file-list="fileList"
-          accept=".pdf,.doc,.docx,.md,.markdown,.txt,.xls,.xlsx"
-          multiple
-        >
-          <el-button type="primary">选择文件</el-button>
-          <template #tip>
-            <div class="el-upload__tip">支持批量上传，单个文件不超过10MB</div>
-          </template>
-        </el-upload>
-      </el-form-item>
+    <el-upload
+      class="upload-dragger"
+      drag
+      multiple
+      :auto-upload="false"
+      :limit="10"
+      :file-list="fileList"
+      accept=".pdf,.doc,.docx,.md,.markdown,.txt,.xls,.xlsx"
+      :on-change="handleFileChange"
+      :on-remove="handleFileRemove"
+      :on-exceed="handleExceed"
+    >
+      <el-icon class="el-icon--upload"><UploadFilled /></el-icon>
+      <div class="el-upload__text">将文件拖到此处，或<em>点击选择</em></div>
+      <template #tip>
+        <div class="el-upload__tip">
+          支持 PDF / Word / Markdown / Excel / TXT，单个文件不超过 10MB，一次最多 10 个
+        </div>
+      </template>
+    </el-upload>
+
+    <el-form label-width="80px" class="category-form">
       <el-form-item label="分类">
         <el-select v-model="draftCategory" placeholder="不选择则自动分类" clearable style="width: 100%">
           <el-option label="自动分类" value="" />
@@ -37,6 +34,7 @@
         </el-select>
       </el-form-item>
     </el-form>
+
     <template #footer>
       <el-button @click="$emit('update:visible', false)">取消</el-button>
       <el-button type="primary" :loading="uploading" @click="$emit('upload', draftCategory)">
@@ -48,6 +46,8 @@
 
 <script setup>
 import { ref, watch } from 'vue'
+import { ElMessage } from 'element-plus'
+import { UploadFilled } from '@element-plus/icons-vue'
 
 const props = defineProps({
   visible: { type: Boolean, default: false },
@@ -75,14 +75,29 @@ const handleFileChange = (file, files) => {
 const handleFileRemove = (file, files) => {
   emit('file-remove', file, files)
 }
+
+const handleExceed = () => {
+  ElMessage.warning('一次最多上传 10 个文件')
+}
 </script>
 
 <style scoped>
-.upload-tip {
-  margin-bottom: 0;
+.upload-dragger {
+  width: 100%;
 }
 
-.upload-component {
-  width: 100%;
+.upload-dragger :deep(.el-upload-dragger) {
+  padding: 28px 16px;
+  border-radius: 8px;
+}
+
+.upload-dragger :deep(.el-icon--upload) {
+  font-size: 48px;
+  margin-bottom: 8px;
+  color: var(--el-color-primary);
+}
+
+.category-form {
+  margin-top: 16px;
 }
 </style>
