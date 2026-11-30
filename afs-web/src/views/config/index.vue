@@ -62,7 +62,7 @@ const handleSavePrompt = async () => {
     await updateConfig('system_prompt', promptConfig.value.system_prompt)
     ElMessage.success('保存成功')
   } catch (error) {
-    ElMessage.error('保存失败')
+    // 拦截器已统一提示错误
   }
 }
 

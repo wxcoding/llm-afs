@@ -53,10 +53,10 @@
                 </template>
               </el-table-column>
               <el-table-column prop="remark" label="备注" show-overflow-tooltip></el-table-column>
-              <el-table-column label="操作" width="140" fixed="right">
+              <el-table-column label="操作" width="170" fixed="right">
                 <template #default="{ row }">
-                  <el-button type="primary" link size="small" @click="handleEditItem(row)">编辑</el-button>
-                  <el-button type="danger" link size="small" @click="handleDeleteItem(row)">删除</el-button>
+                  <el-button type="primary" link size="small" :icon="Edit" @click="handleEditItem(row)">编辑</el-button>
+                  <el-button type="danger" link size="small" :icon="Delete" @click="handleDeleteItem(row)">删除</el-button>
                 </template>
               </el-table-column>
             </el-table>
@@ -127,7 +127,7 @@
 import request from '@/utils/request'
 import { ref, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Plus, Refresh } from '@element-plus/icons-vue'
+import { Plus, Refresh, Edit, Delete } from '@element-plus/icons-vue'
 
 const dictTypes = ref([])
 const dictItems = ref([])
@@ -167,7 +167,6 @@ const loadDictTypes = async () => {
     }
   } catch (error) {
     console.error(error)
-    ElMessage.error('加载字典类型失败')
   }
 }
 
@@ -181,7 +180,6 @@ const loadDictItems = async () => {
     }
   } catch (error) {
     console.error(error)
-    ElMessage.error('加载字典项失败')
   } finally {
     itemLoading.value = false
   }
@@ -231,7 +229,6 @@ const handleDeleteItem = async (row) => {
   } catch (error) {
     if (error !== 'cancel') {
       console.error(error)
-      ElMessage.error('删除失败')
     }
   }
 }
@@ -253,7 +250,6 @@ const handleSaveType = async () => {
     loadDictTypes()
   } catch (error) {
     console.error(error)
-    ElMessage.error('保存失败')
   } finally {
     saving.value = false
   }
@@ -280,7 +276,6 @@ const handleSaveItem = async () => {
     loadDictItems()
   } catch (error) {
     console.error(error)
-    ElMessage.error('保存失败')
   } finally {
     saving.value = false
   }

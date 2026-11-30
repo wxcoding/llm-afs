@@ -53,10 +53,10 @@
                 {{ formatTime(row.updateTime) }}
               </template>
             </el-table-column>
-            <el-table-column label="操作" fixed="right" width="160">
+            <el-table-column label="操作" fixed="right" width="170">
               <template #default="{ row }">
-                <el-button size="small" type="primary" link @click="showEditDialog(row)">编辑</el-button>
-                <el-button size="small" type="danger" link @click="handleDelete(row)">删除</el-button>
+                <el-button size="small" type="primary" link :icon="Edit" @click="showEditDialog(row)">编辑</el-button>
+                <el-button size="small" type="danger" link :icon="Delete" @click="handleDelete(row)">删除</el-button>
               </template>
             </el-table-column>
           </el-table>
@@ -120,7 +120,7 @@
 <script setup>
 import { ref, reactive, computed, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Plus, Search } from '@element-plus/icons-vue'
+import { Plus, Search, Edit, Delete } from '@element-plus/icons-vue'
 import { getAllUsers, createUser, updateUserByAdmin, deleteUser } from '@/api/user'
 import zhCn from 'element-plus/dist/locale/zh-cn.mjs'
 import { storeToRefs } from 'pinia'
@@ -183,7 +183,7 @@ const loadUsers = async () => {
       total.value = users.value.length
     }
   } catch (error) {
-    ElMessage.error('加载用户列表失败')
+    // 拦截器已统一提示错误
   } finally {
     loading.value = false
   }

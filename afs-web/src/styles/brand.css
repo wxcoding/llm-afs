@@ -272,3 +272,13 @@ html, body {
     font-size: 16px;
   }
 }
+
+/* link 按钮统一悬停反馈 */
+.el-button.is-link {
+  padding: 2px 6px;
+  border-radius: var(--brand-radius-sm);
+}
+
+.el-button.is-link:hover {
+  background: var(--brand-bg-hover);
+}

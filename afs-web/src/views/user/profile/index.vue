@@ -137,7 +137,7 @@ const loadUserInfo = async () => {
       originalForm.value = { ...form.value }
     }
   } catch (e) {
-    ElMessage.error('获取用户信息失败')
+    // 拦截器已统一提示错误
   }
 }
 

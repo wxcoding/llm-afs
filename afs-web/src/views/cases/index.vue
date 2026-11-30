@@ -44,8 +44,8 @@
             {{ c.type }}
           </el-tag>
           <span v-if="isAdmin" class="card-actions" @click.stop>
-            <el-button link type="primary" size="small" @click="showEditDialog(c)">编辑</el-button>
-            <el-button link type="danger" size="small" @click="handleDelete(c.id)">删除</el-button>
+            <el-button link type="primary" size="small" :icon="Edit" @click="showEditDialog(c)">编辑</el-button>
+            <el-button link type="danger" size="small" :icon="Delete" @click="handleDelete(c.id)">删除</el-button>
           </span>
         </div>
         <h3 class="card-title">{{ c.title }}</h3>
@@ -118,7 +118,7 @@
 <script setup>
 import { ref, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Plus, Phone, Connection, ChatDotRound, TrendCharts, InfoFilled } from '@element-plus/icons-vue'
+import { Plus, Phone, Connection, ChatDotRound, TrendCharts, InfoFilled, Edit, Delete } from '@element-plus/icons-vue'
 import { storeToRefs } from 'pinia'
 import { getAllCases, getCasesByType, addCase, updateCase, deleteCase } from '@/api/cases'
 import { useUserStore } from '@/stores/user'

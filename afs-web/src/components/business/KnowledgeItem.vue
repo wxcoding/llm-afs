@@ -14,8 +14,8 @@
       </div>
       <div class="knowledge-item-right">
         <template v-if="isAdmin">
-          <el-button type="primary" link size="small" @click.stop="$emit('edit', item)">编辑</el-button>
-          <el-button type="danger" link size="small" @click.stop="$emit('delete', item.id)">删除</el-button>
+          <el-button type="primary" link size="small" :icon="Edit" @click.stop="$emit('edit', item)">编辑</el-button>
+          <el-button type="danger" link size="small" :icon="Delete" @click.stop="$emit('delete', item.id)">删除</el-button>
         </template>
         <el-icon class="expand-icon">
           <ArrowUp v-if="expanded" />
@@ -34,7 +34,7 @@
 
 <script setup>
 import { computed } from 'vue'
-import { ArrowDown, ArrowUp } from '@element-plus/icons-vue'
+import { ArrowDown, ArrowUp, Edit, Delete } from '@element-plus/icons-vue'
 import { useUserStore } from '@/stores/user'
 import { getVectorStatusPresentation } from '@/utils/vectorStatus'
 

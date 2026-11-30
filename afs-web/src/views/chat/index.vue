@@ -119,7 +119,9 @@ const deleteSession = async (id) => {
     }
     ElMessage.success('删除成功')
   } catch (e) {
-    if (e !== 'cancel') ElMessage.error('删除失败')
+    if (e !== 'cancel') {
+      // 拦截器已统一提示错误
+    }
   }
 }
 
@@ -130,7 +132,7 @@ const renameSessionHandler = async ({ id, title }) => {
     if (session) session.title = title
     ElMessage.success('重命名成功')
   } catch (e) {
-    ElMessage.error('重命名失败')
+    // 拦截器已统一提示错误
   }
 }
 

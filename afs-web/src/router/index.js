@@ -34,4 +34,10 @@ router.beforeEach((to) => {
   }
 })
 
+// 浏览器标题跟随路由
+router.afterEach((to) => {
+  const title = to.meta.title
+  document.title = title ? `${title} - 智能反诈系统` : '智能反诈系统'
+})
+
 export default router

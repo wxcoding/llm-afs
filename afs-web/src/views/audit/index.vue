@@ -21,8 +21,18 @@
         <div class="audit-actions">
           <el-input v-model="item.auditComment" type="textarea" :rows="2" placeholder="审核意见（可选）" />
           <div class="action-buttons">
-            <el-button type="success" @click="handleApprove(item)">通过</el-button>
-            <el-button type="danger" @click="handleReject(item)">拒绝</el-button>
+            <el-button
+              type="success"
+              :loading="submittingId === item.id"
+              :disabled="submittingId === item.id"
+              @click="handleApprove(item)"
+            >通过</el-button>
+            <el-button
+              type="danger"
+              :loading="submittingId === item.id"
+              :disabled="submittingId === item.id"
+              @click="handleReject(item)"
+            >拒绝</el-button>
           </div>
         </div>
       </el-card>
@@ -32,13 +42,14 @@
 
 <script setup>
 import { ref, onMounted } from 'vue'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { getPendingAudits, approveAudit, rejectAudit } from '@/api/knowledge'
 import { useUserStore } from '@/stores/user'
 
 const userStore = useUserStore()
 const pendingAudits = ref([])
 const loading = ref(false)
+const submittingId = ref(null)
 
 const loadAudits = async () => {
   loading.value = true
@@ -53,22 +64,37 @@ const loadAudits = async () => {
 }
 
 const handleApprove = async (item) => {
+  submittingId.value = item.id
   try {
     await approveAudit(item.id, userStore.userId, item.auditComment)
     ElMessage.success('审核通过')
     loadAudits()
   } catch (error) {
-    ElMessage.error('操作失败')
+    // 拦截器已统一提示错误
+  } finally {
+    submittingId.value = null
   }
 }
 
 const handleReject = async (item) => {
   try {
+    await ElMessageBox.confirm('确认拒绝该条审核？', '提示', {
+      confirmButtonText: '确定',
+      cancelButtonText: '取消',
+      type: 'warning'
+    })
+  } catch (e) {
+    return
+  }
+  submittingId.value = item.id
+  try {
     await rejectAudit(item.id, userStore.userId, item.auditComment)
     ElMessage.success('已拒绝')
     loadAudits()
   } catch (error) {
-    ElMessage.error('操作失败')
+    // 拦截器已统一提示错误
+  } finally {
+    submittingId.value = null
   }
 }
 
