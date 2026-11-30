@@ -15,6 +15,7 @@ import java.nio.charset.StandardCharsets;
 import java.sql.PreparedStatement;
 import java.util.List;
 import java.util.Random;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -30,6 +31,7 @@ import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 /**
  * RagIngestionService 单元测试。
@@ -199,26 +201,14 @@ class RagIngestionServiceTest {
         verify(jdbcTemplate).update(contains("DELETE FROM rag_chunk"), eq("scamcase"), eq(3L));
     }
 
-    // 清空知识库索引：向量侧按 type=knowledge 单条件删除
+    // 索引台账查询：返回 rag_chunk 中该来源已写入的 source_id 集合
     @Test
-    void clearKnowledgeIndexDeletesByKnowledgeType() {
-        service.clearKnowledgeIndex();
+    void listIndexedSourceIdsReturnsDistinctSourceIds() {
+        when(jdbcTemplate.queryForList(
+                "SELECT DISTINCT source_id FROM rag_chunk WHERE source_type = ?",
+                Long.class, "scamcase")).thenReturn(List.of(1L, 2L));
 
-        ArgumentCaptor<Filter.Expression> filterCaptor = ArgumentCaptor.forClass(Filter.Expression.class);
-        verify(vectorStore).delete(filterCaptor.capture());
-        assertEqExpression(filterCaptor.getValue(), "type", "knowledge");
-        verify(jdbcTemplate).update("DELETE FROM rag_chunk WHERE source_type = 'knowledge'");
-    }
-
-    // 清空诈骗案例索引：向量侧按 type=scamcase 单条件删除
-    @Test
-    void clearScamCaseIndexDeletesByScamcaseType() {
-        service.clearScamCaseIndex();
-
-        ArgumentCaptor<Filter.Expression> filterCaptor = ArgumentCaptor.forClass(Filter.Expression.class);
-        verify(vectorStore).delete(filterCaptor.capture());
-        assertEqExpression(filterCaptor.getValue(), "type", "scamcase");
-        verify(jdbcTemplate).update("DELETE FROM rag_chunk WHERE source_type = 'scamcase'");
+        assertEquals(Set.of(1L, 2L), service.listIndexedSourceIds("scamcase"));
     }
 
     // 生成足够长且不可压缩的中文文本，确保超过 TokenTextSplitter 的默认块大小

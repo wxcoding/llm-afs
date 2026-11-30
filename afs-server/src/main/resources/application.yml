@@ -51,7 +51,7 @@ spring:
           max-tokens: 2000
       embedding:
         options:
-          model: qwen3.7-text-embedding-flash
+          model: text-embedding-v4
       # 外部 AI 请求超时，避免慢响应长时间占用请求线程。
       client:
         http:
@@ -83,7 +83,7 @@ spring:
       dashscope:
         endpoint: https://dashscope.aliyuncs.com/api/v1/services/rerank/text-rerank/text-rerank
         api-key: ${AI_DASHSCOPE_API_KEY:}
-        model: qwen3.7-text-rerank
+        model: qwen3-rerank
       jina:
         endpoint: https://api.jina.ai/v1/rerank
         api-key: ${JINA_API_KEY:}

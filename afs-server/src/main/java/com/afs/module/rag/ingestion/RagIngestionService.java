@@ -17,7 +17,9 @@ import java.nio.charset.StandardCharsets;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -185,22 +187,17 @@ public class RagIngestionService {
     }
 
     /**
-     * 清空知识库来源的全部索引（保留案例索引）。
+     * 查询指定来源已建立索引的记录主键集合。
+     *
+     * <p>以 rag_chunk 的实际写入情况判断索引是否存在，供启动时按缺失补齐，
+     * 避免依赖可能失真的状态字段。</p>
+     *
+     * @param sourceType 来源类型（knowledge / scamcase）
+     * @return 已建立索引的来源主键集合
      */
-    @Transactional
-    @CacheEvict(value = "vectorSearch", allEntries = true)
-    public void clearKnowledgeIndex() {
-        vectorStore.delete(filterBuilder.eq("type", "knowledge").build());
-        jdbcTemplate.update("DELETE FROM rag_chunk WHERE source_type = 'knowledge'");
-    }
-
-    /**
-     * 清空诈骗案例来源的全部索引（保留知识库索引）。
-     */
-    @Transactional
-    @CacheEvict(value = "vectorSearch", allEntries = true)
-    public void clearScamCaseIndex() {
-        vectorStore.delete(filterBuilder.eq("type", "scamcase").build());
-        jdbcTemplate.update("DELETE FROM rag_chunk WHERE source_type = 'scamcase'");
+    public Set<Long> listIndexedSourceIds(String sourceType) {
+        return new HashSet<>(jdbcTemplate.queryForList(
+                "SELECT DISTINCT source_id FROM rag_chunk WHERE source_type = ?",
+                Long.class, sourceType));
     }
 }

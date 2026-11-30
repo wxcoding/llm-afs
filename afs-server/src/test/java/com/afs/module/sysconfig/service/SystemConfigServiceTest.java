@@ -41,14 +41,14 @@ class SystemConfigServiceTest {
         ReflectionTestUtils.setField(configService, "baseMapper", configMapper);
     }
 
-    // 初始化默认配置：全部 key 均不存在时插入 5 条默认配置
+    // 初始化默认配置：全部 key 均不存在时插入 4 条默认配置
     @Test
     void initDefaultConfigsInsertsAllWhenMissing() {
         when(configMapper.selectOne(any())).thenReturn(null);
 
         configService.initDefaultConfigs();
 
-        verify(configMapper, times(5)).insert(any(SystemConfig.class));
+        verify(configMapper, times(4)).insert(any(SystemConfig.class));
     }
 
     // 初始化默认配置：配置已存在时不重复插入

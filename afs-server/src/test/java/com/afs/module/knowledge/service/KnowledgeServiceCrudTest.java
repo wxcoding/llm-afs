@@ -21,6 +21,7 @@ import org.springframework.http.HttpStatus;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -39,7 +40,7 @@ import static org.mockito.Mockito.when;
  *
  * 覆盖：列表/分类/ID 查询、新增（默认状态与向量同步分支）、更新（不存在异常、
  * ACTIVE 重同步、非 ACTIVE 仅删向量）、删除、关键词搜索、语义搜索委托、
- * 默认知识初始化（空库插入/非空跳过）、全量向量同步（仅同步 ACTIVE 且有内容）
+ * 默认知识初始化（空库插入/非空跳过）、向量补缺（按 rag_chunk 账本只派发缺失条目）
  */
 @ExtendWith(MockitoExtension.class)
 class KnowledgeServiceCrudTest {
@@ -241,45 +242,28 @@ class KnowledgeServiceCrudTest {
         verify(knowledgeMapper, never()).insert(any(Knowledge.class));
     }
 
-    // 全量向量同步：清空索引后仅同步 ACTIVE 且内容非空的知识
+    // 向量补缺：以 rag_chunk 为账本，只派发未索引、ACTIVE 且内容非空的条目
     @Test
-    void syncAllToVectorStore_clearsAndAddsOnlyActiveWithContent() {
-        Knowledge active = new Knowledge();
-        active.setStatus(KnowledgeStatus.ACTIVE.getCode());
-        active.setTitle("t");
-        active.setCategory("c");
-        active.setContent("content");
-        Knowledge draft = new Knowledge();
-        draft.setStatus(KnowledgeStatus.DRAFT.getCode());
-        draft.setContent("content");
-        Knowledge activeNoContent = new Knowledge();
-        activeNoContent.setStatus(KnowledgeStatus.ACTIVE.getCode());
-        when(knowledgeMapper.selectList(any())).thenReturn(List.of(active, draft, activeNoContent));
+    void syncPendingToVectorStore_dispatchesOnlyMissingNonEmptyContent() {
+        when(ragIngestionService.listIndexedSourceIds("knowledge")).thenReturn(Set.of(21L));
+        Knowledge indexed = new Knowledge();
+        indexed.setId(21L);
+        indexed.setStatus(KnowledgeStatus.ACTIVE.getCode());
+        indexed.setContent("content");
+        Knowledge missing = new Knowledge();
+        missing.setId(22L);
+        missing.setStatus(KnowledgeStatus.ACTIVE.getCode());
+        missing.setContent("content");
+        Knowledge blankContent = new Knowledge();
+        blankContent.setId(23L);
+        blankContent.setStatus(KnowledgeStatus.ACTIVE.getCode());
+        blankContent.setContent(" ");
+        when(knowledgeMapper.selectList(any())).thenReturn(List.of(indexed, missing, blankContent));
 
-        knowledgeService.syncAllToVectorStore();
+        int dispatched = knowledgeService.syncPendingToVectorStore();
 
-        verify(ragIngestionService).clearKnowledgeIndex();
-        // 仅 ACTIVE 且内容非空的知识派发入库任务（id 均为 null）
-        verify(ragIngestionDispatcher, times(1)).dispatchKnowledgeUpsert(isNull());
-    }
-
-    // 增量向量同步：只派发内容非空的待同步知识
-    @Test
-    void syncPendingToVectorStore_dispatchesOnlyNonEmptyContent() {
-        Knowledge pending = new Knowledge();
-        pending.setId(21L);
-        pending.setStatus(KnowledgeStatus.ACTIVE.getCode());
-        pending.setContent("content");
-        Knowledge emptyContent = new Knowledge();
-        emptyContent.setId(22L);
-        emptyContent.setStatus(KnowledgeStatus.ACTIVE.getCode());
-        emptyContent.setContent("");
-        when(knowledgeMapper.selectList(any())).thenReturn(List.of(pending, emptyContent));
-
-        knowledgeService.syncPendingToVectorStore();
-
-        verify(ragIngestionDispatcher, times(1)).dispatchKnowledgeUpsert(21L);
-        verify(ragIngestionDispatcher, never()).dispatchKnowledgeUpsert(22L);
+        assertEquals(1, dispatched);
+        verify(ragIngestionDispatcher, times(1)).dispatchKnowledgeUpsert(22L);
     }
 
     // 更新时将 DTO 字段拷贝到已存在的实体上（通过捕获参数验证）

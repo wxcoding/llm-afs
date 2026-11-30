@@ -7,10 +7,12 @@ import com.afs.module.scamcase.entity.ScamCase;
 import com.afs.module.scamcase.mapper.ScamCaseMapper;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Set;
 
 /**
  * 诈骗案例服务类
@@ -19,6 +21,7 @@ import java.util.List;
  *
  * @author guanwx
  */
+@Slf4j
 @RequiredArgsConstructor
 @Service
 public class ScamCaseService {
@@ -178,16 +181,25 @@ public class ScamCaseService {
     }
 
     /**
-     * 全量同步案例到向量库：清空索引后对所有非空内容案例重新入库
+     * 启动时补齐缺失的案例索引：只派发尚未建立索引的案例，不清空已有索引。
+     *
+     * <p>原实现先清空全部案例索引再全量重建，一旦 Embedding 不可用（如额度耗尽），
+     * 索引已被清空而重建全部失败，会导致案例检索彻底失效。改为按缺失补齐后，
+     * 任何失败都不会破坏已有索引；全新环境下 rag_chunk 为空，等价于全量新建。</p>
+     *
+     * @return 本次派发的案例数量
      */
-    public void syncAllToVectorStore() {
+    public int syncMissingToVectorStore() {
+        Set<Long> indexedIds = ragIngestionService.listIndexedSourceIds("scamcase");
         List<ScamCase> allCases = scamCaseMapper.selectList(new QueryWrapper<>());
-        ragIngestionService.clearScamCaseIndex();
-
+        int dispatched = 0;
         for (ScamCase c : allCases) {
-            if (c.getContent() != null && !c.getContent().isEmpty()) {
+            if (c.getContent() != null && !c.getContent().isBlank() && !indexedIds.contains(c.getId())) {
                 ragIngestionDispatcher.dispatchScamCaseUpsert(c.getId());
+                dispatched++;
             }
         }
+        log.info("案例向量补缺：派发 {} 条", dispatched);
+        return dispatched;
     }
 }

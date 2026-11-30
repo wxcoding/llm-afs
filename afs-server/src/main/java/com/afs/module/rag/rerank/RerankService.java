@@ -68,7 +68,7 @@ public class RerankService {
     /**
      * DashScope ReRank 模型名
      */
-    @Value("${spring.ai.rerank.dashscope.model:qwen3.7-text-rerank}")
+    @Value("${spring.ai.rerank.dashscope.model:qwen3-rerank}")
     private String dashScopeModel;
 
     /**
@@ -177,7 +177,7 @@ public class RerankService {
      *
      * 请求格式:
      * {
-     *   "model": "qwen3.7-text-rerank",
+     *   "model": "qwen3-rerank",
      *   "input": { "query": "用户查询", "documents": ["文档1", "..."] },
      *   "parameters": { "top_n": 5 }
      * }

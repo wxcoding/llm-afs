@@ -36,10 +36,6 @@ export const semanticSearch = (query, topK = 5) => {
   return request.get('/knowledge/search/semantic', { params: { query, topK } })
 }
 
-export const syncVectorStore = () => {
-  return request.post('/knowledge/sync-vector')
-}
-
 // ==================== 文档上传 ====================
 
 export const uploadDocument = (file, category, title) => {

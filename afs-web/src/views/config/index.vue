@@ -33,33 +33,6 @@
             </el-form-item>
           </el-form>
         </el-tab-pane>
-
-        <el-tab-pane label="向量库配置" name="vector">
-          <el-form :model="vectorConfig" label-width="120px">
-            <el-form-item label="同步间隔(秒)">
-              <el-input-number v-model="vectorConfig.vector_sync_interval" :min="300" :max="86400" />
-            </el-form-item>
-            <el-form-item>
-              <el-button type="primary" @click="handleSaveVector">保存</el-button>
-              <el-button type="success" @click="handleSyncVector">手动同步</el-button>
-            </el-form-item>
-          </el-form>
-          <el-divider />
-          <div class="vector-stats">
-            <h4>向量库状态</h4>
-            <el-row :gutter="20">
-              <el-col :span="6">
-                <el-statistic title="知识库文档" :value="stats.knowledgeCount" />
-              </el-col>
-              <el-col :span="6">
-                <el-statistic title="案例库文档" :value="stats.caseCount" />
-              </el-col>
-              <el-col :span="6">
-                <el-statistic title="总向量数" :value="stats.vectorCount" />
-              </el-col>
-            </el-row>
-          </div>
-        </el-tab-pane>
       </el-tabs>
     </el-card>
   </div>
@@ -72,15 +45,12 @@ import { getConfigsByType, updateConfig } from '@/api/config'
 const activeTab = ref('prompt')
 const promptConfig = ref({ system_prompt: '' })
 const modelConfig = ref({ model_name: 'gpt-3.5-turbo', max_tokens: 2000, temperature: 0.7 })
-const vectorConfig = ref({ vector_sync_interval: 3600 })
-const stats = ref({ knowledgeCount: 0, caseCount: 0, vectorCount: 0 })
 
 const loadConfigs = async () => {
   try {
-    const [promptRes, modelRes, vectorRes] = await Promise.all([
+    const [promptRes, modelRes] = await Promise.all([
       getConfigsByType('prompt'),
-      getConfigsByType('model'),
-      getConfigsByType('vector')
+      getConfigsByType('model')
     ])
     promptConfig.value = promptRes.data || { system_prompt: '' }
     modelConfig.value = {
@@ -88,7 +58,6 @@ const loadConfigs = async () => {
       max_tokens: parseInt(modelRes.data?.max_tokens) || 2000,
       temperature: parseFloat(modelRes.data?.temperature) || 0.7
     }
-    vectorConfig.value = { vector_sync_interval: parseInt(vectorRes.data?.vector_sync_interval) || 3600 }
   } catch (error) {
     console.error('加载配置失败:', error)
   }
@@ -116,19 +85,6 @@ const handleSaveModel = async () => {
   }
 }
 
-const handleSaveVector = async () => {
-  try {
-    await updateConfig('vector_sync_interval', vectorConfig.value.vector_sync_interval.toString())
-    ElMessage.success('保存成功')
-  } catch (error) {
-    ElMessage.error('保存失败')
-  }
-}
-
-const handleSyncVector = async () => {
-  ElMessage.info('向量同步任务已启动，请稍后查看结果')
-}
-
 onMounted(() => {
   loadConfigs()
 })
@@ -137,16 +93,5 @@ onMounted(() => {
 <style scoped>
 .config-page {
   padding: 0;
-}
-
-.vector-stats {
-  margin-top: 20px;
-}
-
-.vector-stats h4 {
-  margin-bottom: 16px;
-  color: #303133;
-  font-weight: 600;
-  font-size: 14px;
 }
 </style>

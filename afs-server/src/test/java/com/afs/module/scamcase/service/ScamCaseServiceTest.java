@@ -12,6 +12,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.List;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -165,20 +166,22 @@ class ScamCaseServiceTest {
         verify(scamCaseMapper, never()).insert(any(ScamCase.class));
     }
 
-    // 全量同步向量库：先清空索引，空内容案例跳过
+    // 增量同步：只派发未建立索引且有内容的案例，不清空已有索引
     @Test
-    void syncAllToVectorStoreClearsIndexAndSkipsEmptyContent() {
-        ScamCase withContent = buildCase(1L, "有内容");
-        ScamCase withoutContent = buildCase(2L, "无内容");
-        withoutContent.setContent(null);
-        when(scamCaseMapper.selectList(any())).thenReturn(List.of(withContent, withoutContent));
+    void syncMissingToVectorStoreDispatchesOnlyMissing() {
+        ScamCase indexed = buildCase(1L, "已索引");
+        ScamCase missing = buildCase(2L, "待补索引");
+        ScamCase empty = buildCase(3L, "无内容");
+        empty.setContent(null);
+        when(ragIngestionService.listIndexedSourceIds("scamcase")).thenReturn(Set.of(1L));
+        when(scamCaseMapper.selectList(any())).thenReturn(List.of(indexed, missing, empty));
 
-        scamCaseService.syncAllToVectorStore();
+        int dispatched = scamCaseService.syncMissingToVectorStore();
 
-        verify(ragIngestionService).clearScamCaseIndex();
-        // 空内容案例不派发，有内容的派发 MQ 入库任务
-        verify(ragIngestionDispatcher, times(1)).dispatchScamCaseUpsert(1L);
-        verify(ragIngestionDispatcher, never()).dispatchScamCaseUpsert(2L);
+        assertEquals(1, dispatched);
+        verify(ragIngestionDispatcher).dispatchScamCaseUpsert(2L);
+        verify(ragIngestionDispatcher, never()).dispatchScamCaseUpsert(1L);
+        verify(ragIngestionDispatcher, never()).dispatchScamCaseUpsert(3L);
     }
 
     private ScamCase buildCase(Long id, String title) {

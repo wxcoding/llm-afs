@@ -11,6 +11,7 @@ import com.afs.module.knowledge.entity.KnowledgeTag;
 import com.afs.module.knowledge.entity.KnowledgeVersion;
 import com.afs.module.knowledge.service.KnowledgeService;
 import com.afs.module.knowledge.vo.BatchUploadResultVO;
+import com.afs.module.scamcase.service.ScamCaseService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -37,6 +38,9 @@ public class KnowledgeController {
 
     /** 知识库业务服务 */
     private final KnowledgeService knowledgeService;
+
+    /** 诈骗案例服务，补齐案例侧缺失的向量索引 */
+    private final ScamCaseService scamCaseService;
 
     /** 上传文件大小上限（10MB） */
     private static final long MAX_FILE_SIZE = 10 * 1024 * 1024;
@@ -148,14 +152,17 @@ public class KnowledgeController {
     }
 
     /**
-     * 同步向量库，将所有知识库和诈骗案例同步到向量库
+     * 补齐向量索引：只派发知识库与诈骗案例中缺失的索引，不清空、不重建已有索引
+     *
+     * @return 各来源本次派发的数量
      */
-    @Operation(summary = "同步向量库", description = "将所有知识库和诈骗案例同步到向量库")
+    @Operation(summary = "补齐向量索引", description = "仅补派缺失的索引，不清空重建；全量重建需清空 rag_chunk 后重启应用")
     @RequireRole
     @PostMapping("/sync-vector")
-    public Result<Void> syncVectorStore() {
-        knowledgeService.syncAllToVectorStore();
-        return Result.success("同步完成");
+    public Result<Map<String, Integer>> syncVectorStore() {
+        int knowledge = knowledgeService.syncPendingToVectorStore();
+        int scamcase = scamCaseService.syncMissingToVectorStore();
+        return Result.success(Map.of("knowledge", knowledge, "scamcase", scamcase));
     }
 
     // ==================== 文档上传 ====================

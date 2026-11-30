@@ -140,7 +140,7 @@ docker compose -f docker-compose.prod.yml up -d --build
 docker compose -f docker-compose.prod.yml ps
 ```
 
-首次启动会自动执行 Flyway 迁移、初始化默认数据并同步向量库。
+首次启动会自动执行 Flyway 迁移、初始化默认数据，并补齐缺失的向量索引（不清空、不重建已有索引）。
 
 ### 4.3 验证
 
@@ -317,7 +317,7 @@ docker compose -f docker-compose.prod.yml down -v
 | Redis 不可用 | `docker compose -f docker-compose.prod.yml ps redis`、`docker compose -f docker-compose.prod.yml logs redis`、`docker exec afs-redis redis-cli ping`；检查 Redis 健康状态及 `REDIS_PASSWORD` 是否留空 |
 | 前端 502 / 空白 | `curl -f http://localhost:8080/actuator/health`；`docker exec afs-web nginx -t`；`ss -lntp \| grep 3000` |
 | Flyway 迁移失败 | `docker compose -f docker-compose.prod.yml logs afs-server \| grep -i flyway`，检查脚本 checksum 与 SQL 语法 |
-| 向量检索异常 | 检查 `AI_DASHSCOPE_API_KEY` 与 Embedding 模型配置；调用 `POST /api/knowledge/sync-vector` 重新同步 |
+| 向量检索异常 | 检查 `AI_DASHSCOPE_API_KEY` 与 Embedding 模型配置；调用 `POST /api/knowledge/sync-vector` 补齐缺失索引（不清空已有索引）；若向量库与 `rag_chunk` 不一致（如更换 Embedding 模型、重置过 pgvector），停服后执行 `DELETE FROM rag_chunk;` 与 `TRUNCATE vector_store;`，再启动应用即可自动全量重建 |
 | 流式回答卡顿 | 仓库 `nginx.conf` 已默认配置 `proxy_buffering off` 与 `proxy_read_timeout 300s`；若使用外部 Nginx，需确认 `/api/` 代理也关闭缓冲并调大读超时 |
 | 磁盘占用过高 | `df -h`、`docker system df`、清理悬空镜像与旧日志 |
 | 端口被占用 | `ss -lntp \| grep -E '3000|8080|5432'`，修改 `.env` 中的映射端口后重启 |

@@ -1,7 +1,6 @@
 package com.afs.module.knowledge.service;
 
 import com.afs.enums.KnowledgeStatus;
-import com.afs.enums.VectorStatus;
 import com.afs.exception.BusinessException;
 import com.afs.module.knowledge.entity.Knowledge;
 import com.afs.module.knowledge.entity.KnowledgeAudit;
@@ -28,6 +27,7 @@ import org.springframework.web.multipart.MultipartFile;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
@@ -358,41 +358,27 @@ public class KnowledgeService {
     }
 
     /**
-     * 增量同步向量库：只派发尚未成功向量化的已发布知识，不做全量重建。
+     * 启动时补齐知识库向量索引：以 rag_chunk 实际写入情况为准，只派发缺失的已发布知识。
      *
-     * 用于应用启动，避免每次启动都重复向量化全部知识（消耗 Embedding 额度）。
-     * 需要重建全部索引时仍使用 {@link #syncAllToVectorStore()}。
+     * <p>不信任 vector_status 判断索引是否存在（清表重建后状态仍是 SUCCESS 会漏派），
+     * 该字段仅作为失败信号；任何失败都不会破坏已有索引，下次启动自动重试。</p>
+     *
+     * @return 本次派发的知识数量
      */
-    public void syncPendingToVectorStore() {
-        List<Knowledge> pending = knowledgeMapper.selectList(new QueryWrapper<Knowledge>()
-                .eq("status", KnowledgeStatus.ACTIVE.getCode())
-                .and(w -> w.ne("vector_status", VectorStatus.SUCCESS.getCode())
-                        .or().isNull("vector_status")));
+    public int syncPendingToVectorStore() {
+        Set<Long> indexedIds = ragIngestionService.listIndexedSourceIds("knowledge");
+        List<Knowledge> active = knowledgeMapper.selectList(new QueryWrapper<Knowledge>()
+                .eq("status", KnowledgeStatus.ACTIVE.getCode()));
 
         int dispatched = 0;
-        for (Knowledge k : pending) {
-            if (k.getContent() != null && !k.getContent().isEmpty()) {
+        for (Knowledge k : active) {
+            if (k.getContent() != null && !k.getContent().isBlank() && !indexedIds.contains(k.getId())) {
                 ragIngestionDispatcher.dispatchKnowledgeUpsert(k.getId());
                 dispatched++;
             }
         }
-        log.info("增量向量同步完成，待同步 {} 条，已派发 {} 条", pending.size(), dispatched);
-    }
-
-    /**
-     * 同步向量库，清空知识索引后将所有已发布知识重新派发到向量库
-     */
-    public void syncAllToVectorStore() {
-        List<Knowledge> allKnowledge = knowledgeMapper.selectList(new QueryWrapper<>());
-
-        ragIngestionService.clearKnowledgeIndex();
-
-        for (Knowledge k : allKnowledge) {
-            if (KnowledgeStatus.ACTIVE.getCode().equals(k.getStatus())
-                    && k.getContent() != null && !k.getContent().isEmpty()) {
-                ragIngestionDispatcher.dispatchKnowledgeUpsert(k.getId());
-            }
-        }
+        log.info("知识库向量补缺：派发 {} 条", dispatched);
+        return dispatched;
     }
 
     /** 上传文件大小上限（10MB） */

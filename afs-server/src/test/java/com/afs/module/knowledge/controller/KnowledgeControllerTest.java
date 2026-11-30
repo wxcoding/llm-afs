@@ -7,6 +7,7 @@ import com.afs.module.knowledge.entity.KnowledgeTag;
 import com.afs.module.knowledge.entity.KnowledgeVersion;
 import com.afs.module.knowledge.service.KnowledgeService;
 import com.afs.module.knowledge.vo.BatchUploadResultVO;
+import com.afs.module.scamcase.service.ScamCaseService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.ServletException;
 import org.junit.jupiter.api.BeforeEach;
@@ -47,13 +48,15 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class KnowledgeControllerTest {
 
     private KnowledgeService knowledgeService;
+    private ScamCaseService scamCaseService;
     private MockMvc mockMvc;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     @BeforeEach
     void setUp() {
         knowledgeService = mock(KnowledgeService.class);
-        mockMvc = MockMvcBuilders.standaloneSetup(new KnowledgeController(knowledgeService)).build();
+        scamCaseService = mock(ScamCaseService.class);
+        mockMvc = MockMvcBuilders.standaloneSetup(new KnowledgeController(knowledgeService, scamCaseService)).build();
     }
 
     // ==================== 基础 CRUD ====================
@@ -168,13 +171,18 @@ class KnowledgeControllerTest {
         verify(knowledgeService).semanticSearch("诈骗", 3);
     }
 
-    // 触发全量向量同步
+    // 补齐向量索引：分别派发知识库与案例库的缺失索引
     @Test
-    void syncVectorStore_callsService() throws Exception {
+    void syncVectorStore_dispatchesMissingForBothSources() throws Exception {
+        when(knowledgeService.syncPendingToVectorStore()).thenReturn(2);
+        when(scamCaseService.syncMissingToVectorStore()).thenReturn(3);
+
         mockMvc.perform(post("/api/knowledge/sync-vector"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.message").value("同步完成"));
-        verify(knowledgeService).syncAllToVectorStore();
+                .andExpect(jsonPath("$.data.knowledge").value(2))
+                .andExpect(jsonPath("$.data.scamcase").value(3));
+        verify(knowledgeService).syncPendingToVectorStore();
+        verify(scamCaseService).syncMissingToVectorStore();
     }
 
     // ==================== 文档上传 ====================

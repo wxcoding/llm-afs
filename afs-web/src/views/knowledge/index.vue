@@ -27,7 +27,6 @@
         <template v-if="isAdmin">
           <el-button type="primary" @click="showAddDialog">+ 新增知识</el-button>
           <el-button type="success" @click="showUploadDialog">📎 上传文档</el-button>
-          <el-button type="warning" :loading="syncing" @click="syncVectorStore">同步向量库</el-button>
         </template>
       </template>
     </FilterBar>
@@ -92,7 +91,6 @@ import {
   addKnowledge,
   updateKnowledge,
   deleteKnowledge,
-  syncVectorStore as syncVectorStoreApi,
   uploadDocument,
   submitForAudit
 } from '@/api/knowledge'
@@ -115,7 +113,6 @@ const dialogVisible = ref(false)
 const uploadDialogVisible = ref(false)
 const isEdit = ref(false)
 const submitting = ref(false)
-const syncing = ref(false)
 const uploading = ref(false)
 const fileList = ref([])
 const form = ref({ id: null, title: '', category: '', content: '' })
@@ -258,18 +255,6 @@ const handleDelete = async (id) => {
     if (e !== 'cancel') {
       // 拦截器已统一提示错误
     }
-  }
-}
-
-const syncVectorStore = async () => {
-  syncing.value = true
-  try {
-    await syncVectorStoreApi()
-    ElMessage.success('向量库同步完成')
-  } catch (e) {
-    // 拦截器已统一提示错误
-  } finally {
-    syncing.value = false
   }
 }
 

@@ -36,13 +36,14 @@ public class DataInitializer {
             systemConfigService.initDefaultConfigs();
             scamCaseService.initDefaultCases();
             knowledgeService.initDefaultKnowledge();
-            log.info("默认数据初始化完成，开始增量同步向量库...");
+            log.info("默认数据初始化完成，开始检查向量索引...");
             try {
-                knowledgeService.syncPendingToVectorStore();
-                scamCaseService.syncAllToVectorStore();
-                log.info("向量库同步完成");
+                int knowledgeDispatched = knowledgeService.syncPendingToVectorStore();
+                int scamCaseDispatched = scamCaseService.syncMissingToVectorStore();
+                log.info("向量索引检查完成，已派发入库任务：知识库 {} 条，案例 {} 条（仅补缺失，异步执行）",
+                        knowledgeDispatched, scamCaseDispatched);
             } catch (Exception e) {
-                log.warn("向量库同步失败，请检查Embedding模型配置: {}", e.getMessage());
+                log.warn("向量索引补缺派发失败，已有索引不受影响，下次启动自动重试: {}", e.toString());
             }
         };
     }

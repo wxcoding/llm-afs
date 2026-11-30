@@ -37,7 +37,6 @@ public class SystemConfigService extends ServiceImpl<SystemConfigMapper, SystemC
         DEFAULT_CONFIGS.put("model_name", "gpt-3.5-turbo");
         DEFAULT_CONFIGS.put("max_tokens", "2000");
         DEFAULT_CONFIGS.put("temperature", "0.7");
-        DEFAULT_CONFIGS.put("vector_sync_interval", "3600");
     }
 
     /** Redis 字符串模板，用于配置值缓存 */
