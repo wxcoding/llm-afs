@@ -1,5 +1,5 @@
 <template>
-  <div class="audit-page">
+  <div v-loading="loading" class="audit-page">
     <el-card v-if="pendingAudits.length === 0" shadow="never">
       <el-empty description="暂无待审核内容" />
     </el-card>
@@ -38,13 +38,17 @@ import { useUserStore } from '@/stores/user'
 
 const userStore = useUserStore()
 const pendingAudits = ref([])
+const loading = ref(false)
 
 const loadAudits = async () => {
+  loading.value = true
   try {
     const res = await getPendingAudits()
     pendingAudits.value = (res.data || []).map(item => ({ ...item, auditComment: '' }))
   } catch (error) {
     console.error('加载审核列表失败:', error)
+  } finally {
+    loading.value = false
   }
 }
 

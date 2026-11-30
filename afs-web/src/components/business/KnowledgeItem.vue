@@ -14,10 +14,13 @@
       </div>
       <div class="knowledge-item-right">
         <template v-if="isAdmin">
-          <el-button type="primary" size="small" @click.stop="$emit('edit', item)">编辑</el-button>
-          <el-button type="danger" size="small" @click.stop="$emit('delete', item.id)">删除</el-button>
+          <el-button type="primary" link size="small" @click.stop="$emit('edit', item)">编辑</el-button>
+          <el-button type="danger" link size="small" @click.stop="$emit('delete', item.id)">删除</el-button>
         </template>
-        <i :class="expanded ? 'el-icon-arrow-up' : 'el-icon-arrow-down'" class="expand-icon"></i>
+        <el-icon class="expand-icon">
+          <ArrowUp v-if="expanded" />
+          <ArrowDown v-else />
+        </el-icon>
       </div>
     </div>
     <div v-show="!expanded" class="knowledge-item-summary">
@@ -31,6 +34,7 @@
 
 <script setup>
 import { computed } from 'vue'
+import { ArrowDown, ArrowUp } from '@element-plus/icons-vue'
 import { useUserStore } from '@/stores/user'
 import { getVectorStatusPresentation } from '@/utils/vectorStatus'
 
@@ -83,20 +87,19 @@ const vectorStatusPresentation = computed(() =>
 
 <style scoped>
 .knowledge-item {
-  background: white;
-  border-radius: 8px;
-  border: 1px solid #e8e8e8;
+  border-radius: var(--brand-radius);
+  border: 1px solid var(--brand-border-color-lighter);
   transition: all 0.3s ease;
   overflow: hidden;
 }
 
 .knowledge-item:hover {
-  border-color: #409eff;
-  box-shadow: 0 2px 8px rgba(64, 158, 255, 0.15);
+  border-color: var(--brand-primary);
+  box-shadow: var(--brand-shadow);
 }
 
 .knowledge-item.expanded {
-  border-color: #409eff;
+  border-color: var(--brand-primary);
 }
 
 .knowledge-item-header {

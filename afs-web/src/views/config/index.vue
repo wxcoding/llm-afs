@@ -1,5 +1,5 @@
 <template>
-  <div class="config-page">
+  <div v-loading="loading" class="config-page">
     <el-card shadow="never">
       <el-tabs v-model="activeTab">
         <el-tab-pane label="提示词配置" name="prompt">
@@ -14,22 +14,21 @@
         </el-tab-pane>
 
         <el-tab-pane label="模型配置" name="model">
-          <el-form :model="modelConfig" label-width="120px">
-            <el-form-item label="模型名称">
-              <el-select v-model="modelConfig.model_name" placeholder="选择模型">
-                <el-option label="gpt-3.5-turbo" value="gpt-3.5-turbo" />
-                <el-option label="gpt-4" value="gpt-4" />
-                <el-option label="gpt-4-turbo" value="gpt-4-turbo" />
-              </el-select>
+          <el-alert
+            type="info"
+            :closable="false"
+            show-icon
+            title="实际生效的模型由服务端环境变量 AI_DASHSCOPE_MODEL 决定，修改后需重启服务；此处仅展示当前默认配置。"
+          />
+          <el-form label-width="120px" class="model-info">
+            <el-form-item label="对话模型">
+              <el-tag effect="plain">qwen4-max</el-tag>
             </el-form-item>
-            <el-form-item label="Max Tokens">
-              <el-input-number v-model="modelConfig.max_tokens" :min="100" :max="4000" />
+            <el-form-item label="向量模型">
+              <el-tag effect="plain">text-embedding-v4</el-tag>
             </el-form-item>
-            <el-form-item label="Temperature">
-              <el-slider v-model="modelConfig.temperature" :min="0" :max="1" :step="0.1" show-input />
-            </el-form-item>
-            <el-form-item>
-              <el-button type="primary" @click="handleSaveModel">保存</el-button>
+            <el-form-item label="重排模型">
+              <el-tag effect="plain">qwen3-rerank</el-tag>
             </el-form-item>
           </el-form>
         </el-tab-pane>
@@ -44,41 +43,23 @@ import { ElMessage } from 'element-plus'
 import { getConfigsByType, updateConfig } from '@/api/config'
 const activeTab = ref('prompt')
 const promptConfig = ref({ system_prompt: '' })
-const modelConfig = ref({ model_name: 'gpt-3.5-turbo', max_tokens: 2000, temperature: 0.7 })
+const loading = ref(false)
 
 const loadConfigs = async () => {
+  loading.value = true
   try {
-    const [promptRes, modelRes] = await Promise.all([
-      getConfigsByType('prompt'),
-      getConfigsByType('model')
-    ])
+    const promptRes = await getConfigsByType('prompt')
     promptConfig.value = promptRes.data || { system_prompt: '' }
-    modelConfig.value = {
-      model_name: modelRes.data?.model_name || 'gpt-3.5-turbo',
-      max_tokens: parseInt(modelRes.data?.max_tokens) || 2000,
-      temperature: parseFloat(modelRes.data?.temperature) || 0.7
-    }
   } catch (error) {
     console.error('加载配置失败:', error)
+  } finally {
+    loading.value = false
   }
 }
 
 const handleSavePrompt = async () => {
   try {
     await updateConfig('system_prompt', promptConfig.value.system_prompt)
-    ElMessage.success('保存成功')
-  } catch (error) {
-    ElMessage.error('保存失败')
-  }
-}
-
-const handleSaveModel = async () => {
-  try {
-    await Promise.all([
-      updateConfig('model_name', modelConfig.value.model_name),
-      updateConfig('max_tokens', modelConfig.value.max_tokens.toString()),
-      updateConfig('temperature', modelConfig.value.temperature.toString())
-    ])
     ElMessage.success('保存成功')
   } catch (error) {
     ElMessage.error('保存失败')
@@ -93,5 +74,9 @@ onMounted(() => {
 <style scoped>
 .config-page {
   padding: 0;
+}
+
+.model-info {
+  margin-top: 16px;
 }
 </style>

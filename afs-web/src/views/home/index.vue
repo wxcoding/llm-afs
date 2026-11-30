@@ -21,7 +21,7 @@
     </el-card>
 
     <!-- 数据统计 -->
-    <div class="stats-row">
+    <div v-loading="loading" class="stats-row">
       <el-card class="stat-card" shadow="never" @click="$router.push('/knowledge')">
         <div class="stat-inner">
           <div class="stat-icon stat-icon-blue">
@@ -66,27 +66,27 @@
         </div>
       </template>
       <div class="quick-grid">
-        <div class="quick-item" @click="$router.push('/chat')">
+        <div class="quick-item" @click="gotoChat('什么是电信诈骗？')">
           <el-icon class="quick-icon"><Iphone /></el-icon>
           <span class="quick-text">什么是电信诈骗？</span>
         </div>
-        <div class="quick-item" @click="$router.push('/chat')">
+        <div class="quick-item" @click="gotoChat('如何识别网络诈骗？')">
           <el-icon class="quick-icon"><Search /></el-icon>
           <span class="quick-text">如何识别网络诈骗？</span>
         </div>
-        <div class="quick-item" @click="$router.push('/chat')">
+        <div class="quick-item" @click="gotoChat('遇到诈骗怎么办？')">
           <el-icon class="quick-icon"><Warning /></el-icon>
           <span class="quick-text">遇到诈骗怎么办？</span>
         </div>
-        <div class="quick-item" @click="$router.push('/chat')">
+        <div class="quick-item" @click="gotoChat('有哪些常见诈骗手法？')">
           <el-icon class="quick-icon"><Aim /></el-icon>
           <span class="quick-text">有哪些常见诈骗手法？</span>
         </div>
-        <div class="quick-item" @click="$router.push('/chat')">
+        <div class="quick-item" @click="gotoChat('银行卡被盗刷怎么办？')">
           <el-icon class="quick-icon"><CreditCard /></el-icon>
           <span class="quick-text">银行卡被盗刷怎么办？</span>
         </div>
-        <div class="quick-item" @click="$router.push('/chat')">
+        <div class="quick-item" @click="gotoChat('如何保护个人信息？')">
           <el-icon class="quick-icon"><Lock /></el-icon>
           <span class="quick-text">如何保护个人信息？</span>
         </div>
@@ -97,6 +97,7 @@
 
 <script setup>
 import { ref, onMounted } from 'vue'
+import { useRouter } from 'vue-router'
 import {
   ChatDotRound,
   Reading,
@@ -117,8 +118,17 @@ const stats = ref({
   messageCount: 0,
   userCount: 0
 })
+const loading = ref(false)
+
+const router = useRouter()
+
+// 快捷问题：带上问题文本跳转聊天页，由聊天页自动发送
+const gotoChat = (q) => {
+  router.push({ path: '/chat', query: { q } })
+}
 
 const loadStats = async () => {
+  loading.value = true
   try {
     const res = await getStats()
     if (res.success && res.data) {
@@ -126,6 +136,8 @@ const loadStats = async () => {
     }
   } catch (e) {
     console.log('使用默认统计数据')
+  } finally {
+    loading.value = false
   }
 }
 

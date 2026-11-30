@@ -298,6 +298,13 @@ onMounted(() => {
     loadHistory(sessionId.value)
   }
   loadSessions()
+
+  // 首页快捷问题带参进入：自动发送，并清除 query 防止刷新重复发送
+  const presetQuestion = route.query.q
+  if (presetQuestion && typeof presetQuestion === 'string') {
+    sendMessage(presetQuestion)
+    router.replace({ path: '/chat' })
+  }
 })
 </script>
 

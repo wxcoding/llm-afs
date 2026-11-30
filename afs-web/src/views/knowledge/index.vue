@@ -31,31 +31,38 @@
       </template>
     </FilterBar>
 
-    <div class="search-tabs">
-      <el-radio-group v-model="searchMode" @change="handleSearchModeChange">
-        <el-radio-button value="keyword">关键词搜索</el-radio-button>
-        <el-radio-button value="semantic">语义搜索</el-radio-button>
-      </el-radio-group>
-    </div>
+    <el-card shadow="never" class="table-card">
+      <div class="search-tabs">
+        <el-radio-group v-model="searchMode" @change="handleSearchModeChange">
+          <el-radio-button value="keyword">关键词搜索</el-radio-button>
+          <el-radio-button value="semantic">语义搜索</el-radio-button>
+        </el-radio-group>
+      </div>
 
-    <SemanticResultList v-if="searchMode === 'semantic' && semanticResults.length > 0" :results="semanticResults" />
+      <template v-if="searchMode === 'semantic'">
+        <SemanticResultList v-if="semanticResults.length > 0" :results="semanticResults" />
+        <el-empty v-else-if="semanticSearched" description="未找到相关内容" />
+      </template>
 
-    <div v-else class="knowledge-list">
-      <KnowledgeItem
-        v-for="k in knowledgeList"
-        :key="k.id"
-        :item="k"
-        :expanded="expandedIds.includes(k.id)"
-        :status-text="getStatusText(k.status)"
-        @toggle="toggleExpand(k.id)"
-        @edit="showEditDialog"
-        @delete="handleDelete"
-      />
-    </div>
+      <template v-else>
+        <div class="knowledge-list">
+          <KnowledgeItem
+            v-for="k in knowledgeList"
+            :key="k.id"
+            :item="k"
+            :expanded="expandedIds.includes(k.id)"
+            :status-text="getStatusText(k.status)"
+            @toggle="toggleExpand(k.id)"
+            @edit="showEditDialog"
+            @delete="handleDelete"
+          />
+        </div>
 
-    <el-empty v-if="knowledgeList.length === 0 && searchMode === 'keyword'" description="暂无知识内容">
-      <el-button v-if="isAdmin" type="primary" :icon="Upload" @click="showUploadDialog">上传文档</el-button>
-    </el-empty>
+        <el-empty v-if="knowledgeList.length === 0" description="暂无知识内容">
+          <el-button v-if="isAdmin" type="primary" :icon="Upload" @click="showUploadDialog">上传文档</el-button>
+        </el-empty>
+      </template>
+    </el-card>
 
     <KnowledgeFormDialog
       v-model:visible="dialogVisible"
@@ -110,6 +117,7 @@ const selectedCategory = ref('')
 const searchKeyword = ref('')
 const searchMode = ref('keyword')
 const semanticResults = ref([])
+const semanticSearched = ref(false)
 const dialogVisible = ref(false)
 const uploadDialogVisible = ref(false)
 const isEdit = ref(false)
@@ -171,6 +179,7 @@ const doSemanticSearch = async () => {
     const res = await semanticSearch(searchKeyword.value, 10)
     if (res.success) {
       semanticResults.value = res.data || []
+      semanticSearched.value = true
     }
   } catch (e) {
     // 拦截器已统一提示错误
@@ -179,6 +188,7 @@ const doSemanticSearch = async () => {
 
 const handleSearchModeChange = () => {
   semanticResults.value = []
+  semanticSearched.value = false
   if (searchMode.value === 'keyword') {
     loadKnowledge()
   }
@@ -331,11 +341,11 @@ onBeforeUnmount(() => {
   padding: 0;
 }
 
+.table-card {
+  margin-bottom: 16px;
+}
+
 .search-tabs {
-  background: #fff;
-  padding: 12px 16px;
-  border-radius: 4px;
-  box-shadow: 0 1px 4px rgba(0, 21, 41, 0.08);
   margin-bottom: 16px;
 }
 

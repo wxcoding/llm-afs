@@ -1,5 +1,5 @@
 <template>
-  <div class="cases-page">
+  <div v-loading="loading" class="cases-page">
     <!-- 类型筛选 + 操作按钮 -->
     <div class="filter-card">
       <div class="type-pills">
@@ -15,7 +15,8 @@
           :class="{ active: selectedType === type }"
           @click="selectType(type)"
         >
-          {{ meta.icon }} {{ type }}
+          <el-icon><component :is="meta.icon" /></el-icon>
+          {{ type }}
         </button>
       </div>
       <el-button v-if="isAdmin" type="primary" @click="showAddDialog">
@@ -39,7 +40,8 @@
             size="small"
             class="type-tag"
           >
-            {{ typeMeta[c.type]?.icon }} {{ c.type }}
+            <el-icon v-if="typeMeta[c.type]?.icon"><component :is="typeMeta[c.type].icon" /></el-icon>
+            {{ c.type }}
           </el-tag>
           <span v-if="isAdmin" class="card-actions" @click.stop>
             <el-button link type="primary" size="small" @click="showEditDialog(c)">编辑</el-button>
@@ -49,7 +51,7 @@
         <h3 class="card-title">{{ c.title }}</h3>
         <p class="card-content">{{ c.content }}</p>
         <div v-if="c.tips" class="card-tip">
-          <span class="tip-label">💡 提示：</span>
+          <span class="tip-label"><el-icon><InfoFilled /></el-icon>提示：</span>
           <span class="tip-text">{{ c.tips }}</span>
         </div>
       </el-card>
@@ -69,7 +71,8 @@
             effect="dark"
             size="small"
           >
-            {{ typeMeta[currentCase.type]?.icon }} {{ currentCase.type }}
+            <el-icon v-if="typeMeta[currentCase.type]?.icon"><component :is="typeMeta[currentCase.type].icon" /></el-icon>
+            {{ currentCase.type }}
           </el-tag>
           <h3>{{ currentCase.title }}</h3>
         </div>
@@ -115,7 +118,7 @@
 <script setup>
 import { ref, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Plus } from '@element-plus/icons-vue'
+import { Plus, Phone, Connection, ChatDotRound, TrendCharts, InfoFilled } from '@element-plus/icons-vue'
 import { storeToRefs } from 'pinia'
 import { getAllCases, getCasesByType, addCase, updateCase, deleteCase } from '@/api/cases'
 import { useUserStore } from '@/stores/user'
@@ -126,13 +129,14 @@ const { isAdmin } = storeToRefs(useUserStore())
 
 // 类型元信息：统一驱动徽章配色与图标
 const typeMeta = {
-  电信诈骗: { color: '#f56c6c', icon: '📞' },
-  网络诈骗: { color: '#e6a23c', icon: '🌐' },
-  情感诈骗: { color: '#06b6d4', icon: '💌' },
-  投资诈骗: { color: '#7c6cf5', icon: '📈' }
+  电信诈骗: { color: '#f56c6c', icon: Phone },
+  网络诈骗: { color: '#e6a23c', icon: Connection },
+  情感诈骗: { color: '#06b6d4', icon: ChatDotRound },
+  投资诈骗: { color: '#7c6cf5', icon: TrendCharts }
 }
 
 const cases = ref([])
+const loading = ref(false)
 const selectedType = ref('')
 const detailVisible = ref(false)
 const formVisible = ref(false)
@@ -153,11 +157,16 @@ const selectType = (type) => {
 }
 
 const loadCases = async () => {
-  const res = selectedType.value
-    ? await getCasesByType(selectedType.value)
-    : await getAllCases()
-  if (res.success) {
-    cases.value = res.data || []
+  loading.value = true
+  try {
+    const res = selectedType.value
+      ? await getCasesByType(selectedType.value)
+      : await getAllCases()
+    if (res.success) {
+      cases.value = res.data || []
+    }
+  } finally {
+    loading.value = false
   }
 }
 

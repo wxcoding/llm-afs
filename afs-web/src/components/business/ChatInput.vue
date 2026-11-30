@@ -8,7 +8,7 @@
         resize="none"
         placeholder="输入你的问题，Enter 发送，Shift+Enter 换行"
         :disabled="loading"
-        @keydown.enter.exact.prevent="handleSend"
+        @keydown.enter.exact="handleEnter"
       />
       <div class="input-bar">
         <span class="input-tip">基于防诈知识库检索增强</span>
@@ -39,6 +39,13 @@ const props = defineProps({
 const emit = defineEmits(['send', 'stop'])
 
 const inputValue = ref('')
+
+// 中文输入法（IME）候选词确认时也会触发 Enter，此时不应发送消息
+const handleEnter = (event) => {
+  if (event.isComposing || event.keyCode === 229) return
+  event.preventDefault()
+  handleSend()
+}
 
 const handleSend = () => {
   if (!inputValue.value.trim() || props.loading) return
