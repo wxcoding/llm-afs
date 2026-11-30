@@ -8,15 +8,13 @@
         <el-tag :type="categoryTagType" size="small">{{ item.category }}</el-tag>
         <h3 class="knowledge-item-title">{{ item.title }}</h3>
         <el-tag :type="statusTagType" size="small">{{ displayStatus }}</el-tag>
-        <el-tag v-if="isAdmin && item.vectorStatus" :type="vectorStatusPresentation.tagType" size="small" effect="plain">
+        <el-tag v-if="isAdmin && item.status === 'ACTIVE' && item.vectorStatus" :type="vectorStatusPresentation.tagType" size="small" effect="plain">
           {{ vectorStatusPresentation.text }}
         </el-tag>
       </div>
       <div class="knowledge-item-right">
-        <template v-if="isAdmin">
-          <el-button type="primary" link size="small" :icon="Edit" @click.stop="$emit('edit', item)">编辑</el-button>
-          <el-button type="danger" link size="small" :icon="Delete" @click.stop="$emit('delete', item.id)">删除</el-button>
-        </template>
+        <el-button type="primary" link size="small" :icon="Edit" @click.stop="$emit('edit', item)">编辑</el-button>
+        <el-button v-if="isAdmin" type="danger" link size="small" :icon="Delete" @click.stop="$emit('delete', item.id)">删除</el-button>
         <el-icon class="expand-icon">
           <ArrowUp v-if="expanded" />
           <ArrowDown v-else />

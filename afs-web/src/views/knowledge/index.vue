@@ -24,10 +24,8 @@
         </el-input>
       </template>
       <template #right>
-        <template v-if="isAdmin">
-          <el-button type="primary" :icon="Plus" @click="showAddDialog">新增知识</el-button>
-          <el-button type="primary" plain :icon="Upload" @click="showUploadDialog">上传文档</el-button>
-        </template>
+        <el-button type="primary" :icon="Plus" @click="showAddDialog">新增知识</el-button>
+        <el-button v-if="isAdmin" type="primary" plain :icon="Upload" @click="showUploadDialog">上传文档</el-button>
       </template>
     </FilterBar>
 
@@ -66,7 +64,7 @@
 
     <KnowledgeFormDialog
       v-model:visible="dialogVisible"
-      v-model:submit-mode="submitMode"
+      :is-admin="isAdmin"
       :is-edit="isEdit"
       :form="form"
       :submitting="submitting"
@@ -128,7 +126,6 @@ const form = ref({ id: null, title: '', category: '', content: '' })
 const uploadForm = ref({ category: '' })
 const userStore = useUserStore()
 const isAdmin = computed(() => userStore.isAdmin)
-const submitMode = ref('direct')
 
 const categoryOptions = ref([])
 
@@ -159,7 +156,7 @@ const scheduleVectorStatusPolling = () => {
     clearTimeout(pollTimer)
     pollTimer = null
   }
-  const hasInProgress = knowledgeList.value.some(k => isVectorStatusInProgress(k.vectorStatus))
+  const hasInProgress = knowledgeList.value.some(k => k.status === 'ACTIVE' && isVectorStatusInProgress(k.vectorStatus))
   if (hasInProgress) {
     pollTimer = setTimeout(loadKnowledge, 3000)
   }
@@ -205,14 +202,12 @@ const toggleExpand = (id) => {
 
 const showAddDialog = () => {
   isEdit.value = false
-  submitMode.value = 'direct'
   form.value = { id: null, title: '', category: '', content: '' }
   dialogVisible.value = true
 }
 
 const showEditDialog = (k) => {
   isEdit.value = true
-  submitMode.value = 'direct'
   form.value = { id: k.id, title: k.title, category: k.category, content: k.content }
   dialogVisible.value = true
 }
@@ -224,7 +219,7 @@ const handleSubmit = async (payload) => {
   }
   submitting.value = true
   try {
-    if (submitMode.value === 'audit') {
+    if (!isAdmin.value) {
       const userId = userStore.userId
       await submitForAudit({
         knowledgeId: isEdit.value ? payload.id : null,
@@ -233,7 +228,7 @@ const handleSubmit = async (payload) => {
         category: payload.category,
         submitUserId: userId
       })
-      ElMessage.success('已提交审核，请等待管理员审核')
+      ElMessage.success('已提交审核，等待管理员审批')
     } else {
       if (isEdit.value) {
         await updateKnowledge(payload.id, payload)

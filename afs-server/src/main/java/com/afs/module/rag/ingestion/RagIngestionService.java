@@ -43,6 +43,9 @@ public class RagIngestionService {
     private final TextSplitter splitter = new ChineseSentenceTextSplitter();
 //    private final TokenTextSplitter splitter = new TokenTextSplitter();
 
+    /** 通义千问文本向量接口单次请求最大条数，超过会返回 400 batch size is invalid */
+    private static final int EMBEDDING_BATCH_SIZE = 10;
+
     /**
      * 将知识库条目写入向量索引与全文索引（已存在时先删后建，幂等重建）。
      *
@@ -126,7 +129,11 @@ public class RagIngestionService {
         }
 
         // 双写：vector_store 供向量召回，rag_chunk 供 PostgreSQL 全文召回，两路以 chunk_id 关联
-        vectorStore.add(chunks);
+        // Embedding 接口单次最多 10 条文本，超限会整体返回 400，因此按批写入向量库
+        for (int from = 0; from < chunks.size(); from += EMBEDDING_BATCH_SIZE) {
+            int to = Math.min(from + EMBEDDING_BATCH_SIZE, chunks.size());
+            vectorStore.add(chunks.subList(from, to));
+        }
         jdbcTemplate.batchUpdate(
                 "INSERT INTO rag_chunk "
                         + "(chunk_id, source_type, source_id, title, category, content, search_text) "

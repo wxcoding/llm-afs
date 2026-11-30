@@ -1,5 +1,6 @@
 package com.afs.module.rag.ingestion;
 
+import com.afs.enums.KnowledgeStatus;
 import com.afs.enums.VectorStatus;
 import com.afs.module.knowledge.entity.Knowledge;
 import com.afs.module.knowledge.mapper.KnowledgeMapper;
@@ -39,6 +40,7 @@ public class RagIngestionRecovery implements ApplicationRunner {
     @Override
     public void run(ApplicationArguments args) {
         List<Knowledge> interrupted = knowledgeMapper.selectList(new QueryWrapper<Knowledge>()
+                .eq("status", KnowledgeStatus.ACTIVE.getCode())
                 .in("vector_status", VectorStatus.PENDING.getCode(), VectorStatus.PROCESSING.getCode()));
         if (interrupted.isEmpty()) {
             return;

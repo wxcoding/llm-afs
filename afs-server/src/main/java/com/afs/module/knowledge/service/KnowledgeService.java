@@ -1,6 +1,7 @@
 package com.afs.module.knowledge.service;
 
 import com.afs.enums.KnowledgeStatus;
+import com.afs.enums.VectorStatus;
 import com.afs.exception.BusinessException;
 import com.afs.module.knowledge.entity.Knowledge;
 import com.afs.module.knowledge.entity.KnowledgeAudit;
@@ -695,6 +696,7 @@ public class KnowledgeService {
             knowledge = knowledgeMapper.selectById(knowledgeId);
             if (knowledge != null) {
                 knowledge.setStatus(KnowledgeStatus.PENDING_REVIEW.getCode());
+                knowledge.setVectorStatus(VectorStatus.PENDING.getCode());
                 knowledgeMapper.updateById(knowledge);
                 ragIngestionService.deleteKnowledgeDocument(knowledgeId);
             }
@@ -822,6 +824,7 @@ public class KnowledgeService {
                 Knowledge knowledge = knowledgeMapper.selectById(audit.getKnowledgeId());
                 if (knowledge != null) {
                     knowledge.setStatus(KnowledgeStatus.REJECTED.getCode());
+                    knowledge.setVectorStatus(VectorStatus.PENDING.getCode());
                     knowledgeMapper.updateById(knowledge);
                     ragIngestionService.deleteKnowledgeDocument(knowledge.getId());
                 }
