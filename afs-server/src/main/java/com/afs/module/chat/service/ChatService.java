@@ -77,8 +77,9 @@ public class ChatService {
     /**
      * 发送消息并通过 SSE 流式返回 AI 响应
      *
-     * <p>返回 Flux 交给 Spring 异步写出，全程不占用 Servlet 请求线程；
-     * 同步准备逻辑（会话、入库、RAG 检索）调度到 boundedElastic 线程池执行。</p>
+     * <p>指定会话时先在请求线程内同步校验会话归属，越权直接抛 403，
+     * 不进入流式链路；返回的 Flux 交给 Spring 异步写出，全程不占用
+     * Servlet 请求线程，同步准备逻辑调度到 boundedElastic 线程池执行。</p>
      *
      * @param userId    用户ID
      * @param sessionId 会话ID（新建会话时为null）
@@ -86,6 +87,10 @@ public class ChatService {
      * @return SSE 事件流
      */
     public Flux<ServerSentEvent<String>> sendMessageStream(Long userId, Long sessionId, String content) {
+        // 追加消息到已有会话前必须校验归属，防止向他人会话写入消息
+        if (sessionId != null) {
+            requireOwnedSession(sessionId, userId);
+        }
         return Flux.defer(() -> prepareAndChat(userId, sessionId, content))
                 .subscribeOn(Schedulers.boundedElastic());
     }

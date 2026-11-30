@@ -1,5 +1,6 @@
 package com.afs.module.user.controller;
 
+import com.afs.security.AuthInterceptor;
 import com.afs.security.JwtUtil;
 import com.afs.security.TokenBlacklistService;
 import com.afs.exception.BusinessException;
@@ -177,16 +178,29 @@ class UserControllerTest {
         verify(tokenBlacklistService, org.mockito.Mockito.never()).revoke(any(), org.mockito.Mockito.anyLong());
     }
 
-    /** 查询用户详情：用户存在时返回 200 与用户信息 */
+    /** 查询用户详情：用户存在且为本人时返回 200 与用户信息 */
     @Test
     void getUser_returnsUserVOWhenFound() throws Exception {
         when(userService.getUserById(1L)).thenReturn(sampleUser());
 
-        mockMvc.perform(get("/api/user/{id}", 1L))
+        mockMvc.perform(get("/api/user/{id}", 1L)
+                        .requestAttr(AuthInterceptor.USER_ID_ATTRIBUTE, 1L))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.success").value(true))
                 .andExpect(jsonPath("$.data.id").value(1))
                 .andExpect(jsonPath("$.data.username").value("alice"));
+    }
+
+    /** 查询用户详情：查询他人返回业务 403 结果，不查库 */
+    @Test
+    void getUser_rejectsOtherUserWithForbidden() throws Exception {
+        mockMvc.perform(get("/api/user/{id}", 1L)
+                        .requestAttr(AuthInterceptor.USER_ID_ATTRIBUTE, 2L))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(false))
+                .andExpect(jsonPath("$.code").value(403));
+
+        verify(userService, org.mockito.Mockito.never()).getUserById(any());
     }
 
     /** 查询用户详情：用户不存在时返回业务 404 结果（HTTP 200，code=404） */
@@ -194,14 +208,15 @@ class UserControllerTest {
     void getUser_returnsNotFoundResultWhenMissing() throws Exception {
         when(userService.getUserById(99L)).thenReturn(null);
 
-        mockMvc.perform(get("/api/user/{id}", 99L))
+        mockMvc.perform(get("/api/user/{id}", 99L)
+                        .requestAttr(AuthInterceptor.USER_ID_ATTRIBUTE, 99L))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.success").value(false))
                 .andExpect(jsonPath("$.code").value(404))
                 .andExpect(jsonPath("$.message").value("用户不存在"));
     }
 
-    /** 更新当前用户：仅非空字段被覆盖后提交更新 */
+    /** 更新当前用户：仅非空字段被覆盖后提交更新，用户 ID 取自登录令牌 */
     @Test
     void updateUser_appliesNonNullFieldsAndReturnsUpdated() throws Exception {
         User existing = sampleUser();
@@ -211,9 +226,10 @@ class UserControllerTest {
         when(userService.updateUser(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
 
         mockMvc.perform(put("/api/user/update")
+                        .requestAttr(AuthInterceptor.USER_ID_ATTRIBUTE, 1L)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
-                                "id", 1, "nickname", "新昵称"))))
+                                "nickname", "新昵称"))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.success").value(true))
                 .andExpect(jsonPath("$.message").value("更新成功"))
@@ -226,15 +242,16 @@ class UserControllerTest {
         assertThat(captor.getValue().getPhone()).isEqualTo("13800000000");
     }
 
-    /** 更新当前用户：用户不存在时返回业务 404 结果 */
+    /** 更新当前用户：按令牌用户查库，用户不存在时返回业务 404 结果 */
     @Test
     void updateUser_returnsNotFoundResultWhenUserMissing() throws Exception {
         when(userService.getUserById(99L)).thenReturn(null);
 
         mockMvc.perform(put("/api/user/update")
+                        .requestAttr(AuthInterceptor.USER_ID_ATTRIBUTE, 99L)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
-                                "id", 99, "nickname", "x"))))
+                                "nickname", "x"))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.success").value(false))
                 .andExpect(jsonPath("$.code").value(404))

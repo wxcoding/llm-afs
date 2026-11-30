@@ -5,13 +5,12 @@ import lombok.Data;
 /**
  * 用户个人资料更新请求（字段可选，null 表示不修改）
  *
+ * 用户身份由登录令牌决定，请求体中不接受用户 ID。
+ *
  * @author guanwx
  */
 @Data
 public class UserProfileUpdateDTO {
-
-    /** 用户 ID */
-    private Long id;
 
     /** 昵称 */
     private String nickname;

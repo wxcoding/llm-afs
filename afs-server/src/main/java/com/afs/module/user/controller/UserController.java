@@ -1,5 +1,6 @@
 package com.afs.module.user.controller;
 
+import com.afs.security.AuthInterceptor;
 import com.afs.security.JwtUtil;
 import com.afs.security.TokenBlacklistService;
 import com.afs.common.annotation.RequireRole;
@@ -88,15 +89,21 @@ public class UserController {
     }
 
     /**
-     * 获取用户详情
+     * 获取用户详情，仅允许查询当前登录用户本人
      *
-     * @param id 用户 ID
+     * @param id 用户 ID，必须与登录令牌中的用户一致
+     * @param request HTTP 请求，从登录令牌获取当前用户
      * @return 用户信息
      */
-    @Operation(summary = "获取用户详情")
+    @Operation(summary = "获取用户详情", description = "仅允许查询当前登录用户本人")
     @GetMapping("/{id}")
     public Result<UserVO> getUser(
-            @Parameter(description = "用户 ID", required = true) @PathVariable Long id) {
+            @Parameter(description = "用户 ID", required = true) @PathVariable Long id,
+            HttpServletRequest request) {
+        Long currentUserId = (Long) request.getAttribute(AuthInterceptor.USER_ID_ATTRIBUTE);
+        if (!id.equals(currentUserId)) {
+            return Result.forbidden("无权查看其他用户信息");
+        }
         User user = userService.getUserById(id);
         if (user == null) {
             return Result.notFound("用户不存在");
@@ -105,15 +112,17 @@ public class UserController {
     }
 
     /**
-     * 更新当前用户信息
+     * 更新当前用户信息，用户身份取自登录令牌，不信任请求体
      *
-     * @param request 个人资料更新请求（字段可选）
+     * @param request 个人资料更新请求（字段可选，不含用户 ID）
+     * @param httpRequest HTTP 请求，从登录令牌获取当前用户
      * @return 更新后的用户信息
      */
-    @Operation(summary = "更新当前用户信息")
+    @Operation(summary = "更新当前用户信息", description = "用户身份取自登录令牌，请求体只能修改资料字段")
     @PutMapping("/update")
-    public Result<UserVO> updateUser(@RequestBody UserProfileUpdateDTO request) {
-        User user = userService.getUserById(request.getId());
+    public Result<UserVO> updateUser(@RequestBody UserProfileUpdateDTO request, HttpServletRequest httpRequest) {
+        Long userId = (Long) httpRequest.getAttribute(AuthInterceptor.USER_ID_ATTRIBUTE);
+        User user = userService.getUserById(userId);
         if (user == null) {
             return Result.notFound("用户不存在");
         }

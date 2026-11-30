@@ -135,6 +135,7 @@ class ChatServiceTest {
 
     @Test
     void 正常流式输出多个块并拼接且空块被过滤() {
+        when(sessionMapper.selectById(5L)).thenReturn(ownedSession(5L, 2L));
         List<Map<String, Object>> sources = new ArrayList<>();
         sources.add(Map.of("content", "防骗知识", "title", "常识", "source", "知识库"));
         when(ragSearchService.searchWithMetadata("如何防骗", 5)).thenReturn(sources);
@@ -166,6 +167,7 @@ class ChatServiceTest {
 
     @Test
     void RAG检索失败时降级为纯AI对话且不发送sources事件() {
+        when(sessionMapper.selectById(7L)).thenReturn(ownedSession(7L, 1L));
         when(ragSearchService.searchWithMetadata(anyString(), eq(5)))
                 .thenThrow(new IllegalStateException("RAG 检索失败"));
         stubEmptyHistory();
@@ -184,6 +186,7 @@ class ChatServiceTest {
 
     @Test
     void AI流为空时返回兜底降级文案() {
+        when(sessionMapper.selectById(8L)).thenReturn(ownedSession(8L, 1L));
         when(ragSearchService.searchWithMetadata(anyString(), eq(5))).thenReturn(new ArrayList<>());
         stubEmptyHistory();
         stubChatClient(Flux.empty());
@@ -203,6 +206,7 @@ class ChatServiceTest {
 
     @Test
     void AI调用异常时返回降级文案并入库() {
+        when(sessionMapper.selectById(9L)).thenReturn(ownedSession(9L, 1L));
         when(ragSearchService.searchWithMetadata(anyString(), eq(5))).thenReturn(new ArrayList<>());
         stubEmptyHistory();
         stubChatClient(Flux.error(new RuntimeException("AI 服务不可用")));
@@ -224,6 +228,7 @@ class ChatServiceTest {
 
     @Test
     void AI调用异常时若有达标来源则摘录知识库原文并保存来源() {
+        when(sessionMapper.selectById(11L)).thenReturn(ownedSession(11L, 1L));
         List<Map<String, Object>> sources = List.of(
                 Map.of("content", "公检法机关不会通过电话办案，不存在所谓的安全账户。",
                         "title", "冒充公检法诈骗", "source", "知识库",
@@ -254,6 +259,7 @@ class ChatServiceTest {
 
     @Test
     void 摘录正文自带标题时不重复输出标题() {
+        when(sessionMapper.selectById(12L)).thenReturn(ownedSession(12L, 1L));
         List<Map<String, Object>> sources = List.of(
                 Map.of("content", "【防诈骗通用提示】\n1. 凡是自称公检法要求汇款的，都是诈骗\n2. 凡是让你汇款到安全账户的，都是诈骗",
                         "title", "防诈骗通用提示", "source", "知识库",
@@ -277,6 +283,7 @@ class ChatServiceTest {
 
     @Test
     void 请求构建阶段异常时同样走降级路径() {
+        when(sessionMapper.selectById(10L)).thenReturn(ownedSession(10L, 1L));
         when(ragSearchService.searchWithMetadata(anyString(), eq(5))).thenReturn(new ArrayList<>());
         stubEmptyHistory();
         // chatClient.prompt() 直接抛异常，验证外层 catch 降级
@@ -292,6 +299,7 @@ class ChatServiceTest {
 
     @Test
     void 构建消息历史时逆序转换并跳过空内容() {
+        when(sessionMapper.selectById(11L)).thenReturn(ownedSession(11L, 1L));
         when(ragSearchService.searchWithMetadata(anyString(), eq(5))).thenReturn(new ArrayList<>());
         // mapper 返回的是按时间倒序的历史（含一条空内容消息）
         ChatMessage m1 = history("assistant", "回复2");
@@ -320,6 +328,7 @@ class ChatServiceTest {
 
     @Test
     void 有RAG上下文时用户消息被增强包装() {
+        when(sessionMapper.selectById(12L)).thenReturn(ownedSession(12L, 1L));
         List<Map<String, Object>> sources = new ArrayList<>();
         sources.add(Map.of("content", "防骗知识"));
         when(ragSearchService.searchWithMetadata(anyString(), eq(5))).thenReturn(sources);
@@ -340,6 +349,7 @@ class ChatServiceTest {
 
     @Test
     void 无可信检索来源时提示模型标明未核验并提供反诈安全建议() {
+        when(sessionMapper.selectById(12L)).thenReturn(ownedSession(12L, 1L));
         when(ragSearchService.searchWithMetadata(anyString(), eq(5))).thenReturn(new ArrayList<>());
         stubEmptyHistory();
         stubChatClient(Flux.just(chunk("谨慎核实")));
@@ -358,6 +368,7 @@ class ChatServiceTest {
 
     @Test
     void 流式接口使用StepVerifier验证事件序列() {
+        when(sessionMapper.selectById(13L)).thenReturn(ownedSession(13L, 1L));
         when(ragSearchService.searchWithMetadata(anyString(), eq(5))).thenReturn(new ArrayList<>());
         stubEmptyHistory();
         stubChatClient(Flux.just(chunk("块1"), chunk("块2")));
@@ -411,6 +422,27 @@ class ChatServiceTest {
         BusinessException ex = assertThrows(BusinessException.class,
                 () -> chatService.getSessionMessages(5L, 1L));
         assertEquals(HttpStatus.FORBIDDEN, ex.getStatus());
+    }
+
+    @Test
+    void 向他人会话发送消息被拒绝且不入库() {
+        // 会话归属用户2，当前用户1试图追加消息
+        when(sessionMapper.selectById(5L)).thenReturn(ownedSession(5L, 2L));
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> chatService.sendMessageStream(1L, 5L, "越权消息"));
+        assertEquals(HttpStatus.FORBIDDEN, ex.getStatus());
+        verify(messageMapper, never()).insert(any(ChatMessage.class));
+    }
+
+    @Test
+    void 向不存在的会话发送消息抛NotFound且不入库() {
+        when(sessionMapper.selectById(5L)).thenReturn(null);
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> chatService.sendMessageStream(1L, 5L, "消息"));
+        assertEquals(HttpStatus.NOT_FOUND, ex.getStatus());
+        verify(messageMapper, never()).insert(any(ChatMessage.class));
     }
 
     @Test

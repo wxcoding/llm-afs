@@ -191,7 +191,6 @@ const saveProfile = async () => {
   saving.value = true
   try {
     const res = await updateUser({
-      id: form.value.id,
       nickname: form.value.nickname,
       phone: form.value.phone,
       email: form.value.email,
