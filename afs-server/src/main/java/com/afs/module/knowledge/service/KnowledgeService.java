@@ -22,6 +22,9 @@ import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.time.LocalDateTime;
@@ -112,9 +115,9 @@ public class KnowledgeService {
         }
         knowledgeMapper.insert(knowledge);
 
-        // 发布状态且内容非空时派发异步入库任务（独立线程池异步执行）
+        // 发布状态且内容非空时派发异步入库任务（提交后进独立线程池执行）
         if (KnowledgeStatus.ACTIVE.getCode().equals(knowledge.getStatus()) && knowledge.getContent() != null && !knowledge.getContent().isEmpty()) {
-            ragIngestionDispatcher.dispatchKnowledgeUpsert(knowledge.getId());
+            dispatchAfterCommit(knowledge.getId());
         }
         return knowledge;
     }
@@ -141,18 +144,36 @@ public class KnowledgeService {
         knowledgeMapper.updateById(existing);
 
         // 派发异步入库任务：消费者回读最新内容，先删后建；非发布/空内容由消费者清除索引
-        ragIngestionDispatcher.dispatchKnowledgeUpsert(id);
+        dispatchAfterCommit(id);
         return existing;
     }
 
     /**
      * 删除知识库文档
-     * 
+     *
+     * <p>同一事务内删除向量索引（含 rag_chunk 账本）、标签关系（并回退标签计数）、
+     * 版本与审核记录以及知识库行，避免残留引用已删除条目的孤儿数据。</p>
+     *
      * @param id 知识库ID
      */
+    @Transactional
     public void deleteKnowledge(Long id) {
-        // 先从向量库删除，再从数据库删除
+        // 向量索引（含 rag_chunk 账本）与业务行同事务删除，失败时整体回滚
         ragIngestionService.deleteKnowledgeDocument(id);
+
+        // 清理标签关系并回退计数，保持标签列表计数与关联一致
+        List<KnowledgeTagRelation> relations = tagRelationMapper.selectList(
+                new QueryWrapper<KnowledgeTagRelation>().eq("knowledge_id", id));
+        for (KnowledgeTagRelation relation : relations) {
+            tagMapper.update(null, new UpdateWrapper<KnowledgeTag>().eq("id", relation.getTagId())
+                    .setSql("knowledge_count = knowledge_count - 1"));
+        }
+        tagRelationMapper.delete(new QueryWrapper<KnowledgeTagRelation>().eq("knowledge_id", id));
+
+        // 清理版本与审核记录，防止历史回滚/审核列表引用已删除条目
+        versionMapper.delete(new QueryWrapper<KnowledgeVersion>().eq("knowledge_id", id));
+        auditMapper.delete(new QueryWrapper<KnowledgeAudit>().eq("knowledge_id", id));
+
         knowledgeMapper.deleteById(id);
     }
 
@@ -188,6 +209,7 @@ public class KnowledgeService {
     /**
      * 初始化默认知识库，知识库为空时写入内置的反诈知识条目
      */
+    @Transactional
     public void initDefaultKnowledge() {
         if (knowledgeMapper.selectCount(new QueryWrapper<Knowledge>()) == 0) {
             Knowledge k1 = new Knowledge();
@@ -520,6 +542,7 @@ public class KnowledgeService {
      *
      * @param tagId 要删除的标签ID
      */
+    @Transactional
     public void deleteTag(Long tagId) {
         // 先删除关联关系，再删除标签
         tagRelationMapper.delete(new QueryWrapper<KnowledgeTagRelation>().eq("tag_id", tagId));
@@ -532,6 +555,7 @@ public class KnowledgeService {
      * @param knowledgeId 知识条目ID
      * @param tagId 标签ID
      */
+    @Transactional
     public void addTagToKnowledge(Long knowledgeId, Long tagId) {
         // 创建关联记录
         KnowledgeTagRelation relation = new KnowledgeTagRelation();
@@ -551,6 +575,7 @@ public class KnowledgeService {
      * @param knowledgeId 知识条目ID
      * @param tagId 标签ID
      */
+    @Transactional
     public void removeTagFromKnowledge(Long knowledgeId, Long tagId) {
         // 删除关联记录
         tagRelationMapper.delete(new QueryWrapper<KnowledgeTagRelation>()
@@ -621,12 +646,17 @@ public class KnowledgeService {
      *
      * @param versionId 目标版本ID
      * @return 回滚到的版本实体，如果版本不存在则返回null
+     * @throws BusinessException 版本所属知识条目已被删除时抛出 404
      */
+    @Transactional
     public KnowledgeVersion rollbackToVersion(Long versionId) {
         KnowledgeVersion version = versionMapper.selectById(versionId);
         if (version != null) {
-            // 获取当前知识状态
+            // 获取当前知识状态；历史遗留的孤儿版本可能指向已删除条目
             Knowledge knowledge = knowledgeMapper.selectById(version.getKnowledgeId());
+            if (knowledge == null) {
+                throw BusinessException.notFound("知识不存在，无法回滚");
+            }
             // 保存当前状态作为新版本（记录回滚操作）
             saveVersion(knowledge.getId(), knowledge.getTitle(), knowledge.getContent(),
                     "回滚到版本 " + versionId, null);
@@ -635,7 +665,7 @@ public class KnowledgeService {
             knowledge.setContent(version.getContent());
             knowledgeMapper.updateById(knowledge);
             // 派发异步入库任务：发布状态重建索引，非发布状态由消费者清除索引
-            ragIngestionDispatcher.dispatchKnowledgeUpsert(knowledge.getId());
+            dispatchAfterCommit(knowledge.getId());
         }
         return version;
     }
@@ -656,6 +686,7 @@ public class KnowledgeService {
      * @param submitUserId 提交人ID
      * @return 创建的审核记录实体
      */
+    @Transactional
     public KnowledgeAudit submitForAudit(Long knowledgeId, String title, String content, String category, Long submitUserId) {
         Knowledge knowledge;
 
@@ -716,6 +747,7 @@ public class KnowledgeService {
      * @param comment 审核意见
      * @return 更新后的审核记录实体
      */
+    @Transactional
     public KnowledgeAudit approveAudit(Long auditId, Long auditUserId, String comment) {
         KnowledgeAudit audit = auditMapper.selectById(auditId);
 
@@ -737,12 +769,8 @@ public class KnowledgeService {
                 knowledge.setStatus(KnowledgeStatus.ACTIVE.getCode());
                 knowledgeMapper.updateById(knowledge);
 
-                // 派发异步入库任务（线程池异步重建索引）；派发失败不影响审核结果
-                try {
-                    ragIngestionDispatcher.dispatchKnowledgeUpsert(audit.getKnowledgeId());
-                } catch (Exception e) {
-                    log.error("派发向量入库任务失败 [{}]: {}", audit.getKnowledgeId(), e.getMessage());
-                }
+                // 事务提交后再派发异步入库任务，避免消费者回读到未提交的旧内容
+                dispatchAfterCommit(audit.getKnowledgeId());
             } else {
                 // 新增知识（审核通过后创建正式记录）
                 Knowledge knowledge = new Knowledge();
@@ -758,12 +786,8 @@ public class KnowledgeService {
                 audit.setKnowledgeId(knowledge.getId());
                 auditMapper.updateById(audit);
 
-                // 派发异步入库任务（线程池异步构建索引）；派发失败不影响审核结果
-                try {
-                    ragIngestionDispatcher.dispatchKnowledgeUpsert(knowledge.getId());
-                } catch (Exception e) {
-                    log.error("派发向量入库任务失败 [{}]: {}", knowledge.getId(), e.getMessage());
-                }
+                // 事务提交后再派发异步入库任务，避免消费者回读到未提交的旧内容
+                dispatchAfterCommit(knowledge.getId());
             }
         }
         return audit;
@@ -781,6 +805,7 @@ public class KnowledgeService {
      * @param comment 拒绝原因
      * @return 更新后的审核记录实体
      */
+    @Transactional
     public KnowledgeAudit rejectAudit(Long auditId, Long auditUserId, String comment) {
         KnowledgeAudit audit = auditMapper.selectById(auditId);
 
@@ -803,6 +828,33 @@ public class KnowledgeService {
             }
         }
         return audit;
+    }
+
+    /**
+     * 事务提交后再派发入库任务：异步消费者会回读数据库，提交前派发会读到旧内容；
+     * 无活动事务时立即派发。派发失败不影响已提交数据，索引缺失由启动补缺兜底。
+     *
+     * @param knowledgeId 知识库记录主键
+     */
+    private void dispatchAfterCommit(Long knowledgeId) {
+        Runnable dispatch = () -> {
+            try {
+                ragIngestionDispatcher.dispatchKnowledgeUpsert(knowledgeId);
+            } catch (Exception e) {
+                log.error("向量入库任务派发失败，索引可能未更新，将在下次启动时自动补缺 [{}]: {}",
+                        knowledgeId, e.getMessage());
+            }
+        };
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    dispatch.run();
+                }
+            });
+        } else {
+            dispatch.run();
+        }
     }
 
     // 向量入库走线程池异步链路：见 RagIngestionDispatcher / RagIngestionProcessor / RagIngestionRecovery

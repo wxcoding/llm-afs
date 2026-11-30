@@ -16,6 +16,12 @@ spring:
   flyway:
     baseline-on-migrate: true
     baseline-version: 0
+  # 与 KnowledgeService 的 10MB 文件校验保持一致；默认 1MB 会让 1~10MB 的文件
+  # 在进入控制器前就被容器层拒绝。批量上传接口可一次带多个文件，请求总大小放宽。
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 50MB
   cache:
     caffeine:
       spec: maximumSize=1000,expireAfterWrite=10m

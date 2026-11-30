@@ -3,6 +3,7 @@ package com.afs.module.knowledge.service;
 import com.afs.enums.KnowledgeStatus;
 import com.afs.exception.BusinessException;
 import com.afs.module.knowledge.entity.Knowledge;
+import com.afs.module.knowledge.entity.KnowledgeTagRelation;
 import com.afs.module.knowledge.mapper.KnowledgeAuditMapper;
 import com.afs.module.knowledge.mapper.KnowledgeMapper;
 import com.afs.module.knowledge.mapper.KnowledgeTagMapper;
@@ -18,17 +19,21 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpStatus;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -204,6 +209,25 @@ class KnowledgeServiceCrudTest {
         verify(knowledgeMapper).deleteById(3L);
     }
 
+    // 删除知识：级联清理标签关系（逐个回退计数）、版本与审核记录
+    @Test
+    void deleteKnowledge_cascadesTagRelationsVersionsAndAudits() {
+        KnowledgeTagRelation r1 = new KnowledgeTagRelation();
+        r1.setTagId(7L);
+        KnowledgeTagRelation r2 = new KnowledgeTagRelation();
+        r2.setTagId(8L);
+        when(tagRelationMapper.selectList(any())).thenReturn(List.of(r1, r2));
+
+        knowledgeService.deleteKnowledge(3L);
+
+        verify(ragIngestionService).deleteKnowledgeDocument(3L);
+        verify(tagMapper, times(2)).update(isNull(), any());
+        verify(tagRelationMapper).delete(any());
+        verify(versionMapper).delete(any());
+        verify(auditMapper).delete(any());
+        verify(knowledgeMapper).deleteById(3L);
+    }
+
     // 关键词搜索透传 mapper 结果
     @Test
     void searchKnowledge_returnsMapperList() {
@@ -284,5 +308,44 @@ class KnowledgeServiceCrudTest {
         assertEquals("A", captor.getValue().getTitle());
         assertEquals("B", captor.getValue().getCategory());
         assertEquals("C", captor.getValue().getContent());
+    }
+
+    // 事务激活时派发延迟到提交之后，避免异步消费者读到未提交的旧内容
+    @Test
+    void updateKnowledge_defersDispatchUntilAfterCommit() {
+        Knowledge existing = new Knowledge();
+        existing.setStatus(KnowledgeStatus.ACTIVE.getCode());
+        when(knowledgeMapper.selectById(1L)).thenReturn(existing);
+        Knowledge update = new Knowledge();
+        update.setContent("内容");
+
+        TransactionSynchronizationManager.initSynchronization();
+        try {
+            knowledgeService.updateKnowledge(1L, update);
+            // 事务未提交前不派发
+            verify(ragIngestionDispatcher, never()).dispatchKnowledgeUpsert(1L);
+
+            TransactionSynchronizationManager.getSynchronizations()
+                    .forEach(TransactionSynchronization::afterCommit);
+            verify(ragIngestionDispatcher).dispatchKnowledgeUpsert(1L);
+        } finally {
+            TransactionSynchronizationManager.clearSynchronization();
+        }
+    }
+
+    // 派发失败只记录日志，不影响已完成的写操作
+    @Test
+    void updateKnowledge_dispatchFailure_doesNotPropagate() {
+        Knowledge existing = new Knowledge();
+        existing.setStatus(KnowledgeStatus.ACTIVE.getCode());
+        when(knowledgeMapper.selectById(1L)).thenReturn(existing);
+        doThrow(new RuntimeException("pool down"))
+                .when(ragIngestionDispatcher).dispatchKnowledgeUpsert(1L);
+
+        Knowledge result = assertDoesNotThrow(
+                () -> knowledgeService.updateKnowledge(1L, new Knowledge()));
+
+        assertNotNull(result);
+        verify(knowledgeMapper).updateById(existing);
     }
 }

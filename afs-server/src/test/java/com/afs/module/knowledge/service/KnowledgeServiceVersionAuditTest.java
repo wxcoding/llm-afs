@@ -1,6 +1,7 @@
 package com.afs.module.knowledge.service;
 
 import com.afs.enums.KnowledgeStatus;
+import com.afs.exception.BusinessException;
 import com.afs.module.knowledge.entity.Knowledge;
 import com.afs.module.knowledge.entity.KnowledgeAudit;
 import com.afs.module.knowledge.entity.KnowledgeVersion;
@@ -18,6 +19,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.HttpStatus;
 
 import java.util.List;
 
@@ -25,6 +27,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.never;
@@ -100,6 +103,24 @@ class KnowledgeServiceVersionAuditTest {
 
         assertNull(knowledgeService.rollbackToVersion(9L));
         verifyNoInteractions(knowledgeMapper, ragIngestionService, ragIngestionDispatcher);
+    }
+
+    // 回滚：目标版本所属知识已被删除时抛业务 404，不写快照、不派发
+    @Test
+    void rollbackToVersion_knowledgeDeleted_throwsNotFound() {
+        KnowledgeVersion target = new KnowledgeVersion();
+        target.setKnowledgeId(9L);
+        when(versionMapper.selectById(100L)).thenReturn(target);
+        when(knowledgeMapper.selectById(9L)).thenReturn(null);
+
+        BusinessException exception = assertThrows(BusinessException.class,
+                () -> knowledgeService.rollbackToVersion(100L));
+
+        assertEquals(HttpStatus.NOT_FOUND, exception.getStatus());
+        assertEquals("知识不存在，无法回滚", exception.getMessage());
+        verify(versionMapper, never()).insert(any(KnowledgeVersion.class));
+        verify(knowledgeMapper, never()).updateById(any(Knowledge.class));
+        verifyNoInteractions(ragIngestionService, ragIngestionDispatcher);
     }
 
     // 回滚：ACTIVE 知识先存当前版本再恢复目标内容，并派发入库任务重建索引
