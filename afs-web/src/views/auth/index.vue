@@ -556,21 +556,21 @@ const handleSubmit = async () => {
   font-size: 16px;
   font-weight: 600;
   border-radius: 14px;
-  background: var(--brand-primary);
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
   border: none;
   transition: all 0.35s ease;
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
-  box-shadow: var(--brand-shadow-glow);
+  box-shadow: 0 8px 24px rgba(79, 70, 229, 0.3);
   margin: 0;
   padding: 0;
 }
 
 .login-btn:hover {
   transform: translateY(-3px);
-  box-shadow: var(--brand-shadow-glow);
+  box-shadow: 0 12px 32px rgba(79, 70, 229, 0.4);
 }
 
 .btn-arrow {
