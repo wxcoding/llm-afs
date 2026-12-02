@@ -197,14 +197,37 @@ public class KnowledgeService {
     }
 
     /**
-     * 语义搜索，基于向量相似度检索知识库
+     * 语义搜索，基于向量相似度检索指定来源。
      *
-     * @param query 搜索查询
-     * @param topK 返回结果数量
+     * <p>sourceType="knowledge" 时固定限定知识库；sourceType="scamcase" 时
+     * 可附加 caseType 进一步按案例类型过滤；其他值直接抛 400。</p>
+     *
+     * @param query      搜索查询
+     * @param topK       返回结果数量
+     * @param sourceType 检索来源，"knowledge"/"scamcase"；null 或空视为 knowledge
+     * @param caseType   可选的案例类型过滤，仅 sourceType=scamcase 时生效
      * @return 带元数据的搜索结果列表
+     * @throws BusinessException sourceType 非法时抛出
      */
-    public List<Map<String, Object>> semanticSearch(String query, int topK) {
-        return ragSearchService.searchWithMetadata(query, topK);
+    public List<Map<String, Object>> semanticSearch(String query, int topK,
+                                                    String sourceType, String caseType) {
+        Map<String, Object> filters = buildSemanticFilters(sourceType, caseType);
+        return ragSearchService.searchWithMetadata(query, topK, filters);
+    }
+
+    /**
+     * 根据来源类型构造检索过滤条件。
+     */
+    private Map<String, Object> buildSemanticFilters(String sourceType, String caseType) {
+        String normalized = (sourceType == null || sourceType.isBlank())
+                ? "knowledge" : sourceType.trim();
+        return switch (normalized) {
+            case "knowledge" -> Map.of("type", "knowledge");
+            case "scamcase" -> (caseType != null && !caseType.isBlank())
+                    ? Map.of("caseType", caseType.trim())
+                    : Map.of("type", "scamcase");
+            default -> throw BusinessException.badRequest("不支持的检索来源类型: " + sourceType);
+        };
     }
 
     /**

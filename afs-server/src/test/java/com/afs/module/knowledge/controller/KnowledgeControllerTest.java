@@ -158,17 +158,33 @@ class KnowledgeControllerTest {
 
     // ==================== 搜索与向量同步 ====================
 
-    // 语义搜索：默认 topK 与显式 topK
+    // 语义搜索：默认限定知识库，透传 query/topK/sourceType
     @Test
     void semanticSearch_passesQueryAndTopK() throws Exception {
-        when(knowledgeService.semanticSearch("诈骗", 3))
+        when(knowledgeService.semanticSearch("诈骗", 3, "knowledge", null))
                 .thenReturn(List.of(Map.of("id", 1L, "score", 0.9)));
 
         mockMvc.perform(get("/api/knowledge/search/semantic")
                         .param("query", "诈骗").param("topK", "3"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data[0].id").value(1));
-        verify(knowledgeService).semanticSearch("诈骗", 3);
+        verify(knowledgeService).semanticSearch("诈骗", 3, "knowledge", null);
+    }
+
+    // 语义搜索：sourceType=scamcase 且带 caseType 时原样透传
+    @Test
+    void semanticSearch_scamcaseWithCaseType_passesThrough() throws Exception {
+        when(knowledgeService.semanticSearch("刷单", 5, "scamcase", "电信诈骗"))
+                .thenReturn(List.of(Map.of("id", 7L, "type", "scamcase")));
+
+        mockMvc.perform(get("/api/knowledge/search/semantic")
+                        .param("query", "刷单")
+                        .param("topK", "5")
+                        .param("sourceType", "scamcase")
+                        .param("caseType", "电信诈骗"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].id").value(7));
+        verify(knowledgeService).semanticSearch("刷单", 5, "scamcase", "电信诈骗");
     }
 
     // 补齐向量索引：分别派发知识库与案例库的缺失索引

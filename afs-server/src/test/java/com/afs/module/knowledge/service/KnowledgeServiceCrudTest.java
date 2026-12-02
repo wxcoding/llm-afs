@@ -237,13 +237,45 @@ class KnowledgeServiceCrudTest {
         assertSame(expected, knowledgeService.searchKnowledge("诈骗"));
     }
 
-    // 语义搜索委托给 RagSearchService
+    // 语义搜索：默认限定知识库，filters 固定为 type=knowledge
     @Test
-    void semanticSearch_delegatesToRagSearchService() {
+    void semanticSearch_delegatesToRagSearchService_knowledgeOnly() {
         List<Map<String, Object>> expected = List.of(Map.of("id", 1L));
-        when(ragSearchService.searchWithMetadata("查询", 5)).thenReturn(expected);
+        when(ragSearchService.searchWithMetadata("查询", 5, Map.of("type", "knowledge"))).thenReturn(expected);
 
-        assertSame(expected, knowledgeService.semanticSearch("查询", 5));
+        assertSame(expected, knowledgeService.semanticSearch("查询", 5, "knowledge", null));
+        verify(ragSearchService).searchWithMetadata("查询", 5, Map.of("type", "knowledge"));
+    }
+
+    // 语义搜索：sourceType=scamcase + caseType 时，filters 为 caseType 复合条件
+    @Test
+    void semanticSearch_scamcaseWithCaseType_passesCaseTypeFilter() {
+        List<Map<String, Object>> expected = List.of(Map.of("id", 2L));
+        when(ragSearchService.searchWithMetadata("查询", 5, Map.of("caseType", "电信诈骗")))
+                .thenReturn(expected);
+
+        assertSame(expected, knowledgeService.semanticSearch("查询", 5, "scamcase", "电信诈骗"));
+        verify(ragSearchService).searchWithMetadata("查询", 5, Map.of("caseType", "电信诈骗"));
+    }
+
+    // 语义搜索：sourceType=scamcase 但 caseType 为空时，退回 type=scamcase
+    @Test
+    void semanticSearch_scamcaseWithoutCaseType_usesTypeFilter() {
+        List<Map<String, Object>> expected = List.of(Map.of("id", 3L));
+        when(ragSearchService.searchWithMetadata("查询", 5, Map.of("type", "scamcase")))
+                .thenReturn(expected);
+
+        assertSame(expected, knowledgeService.semanticSearch("查询", 5, "scamcase", null));
+        verify(ragSearchService).searchWithMetadata("查询", 5, Map.of("type", "scamcase"));
+    }
+
+    // 语义搜索：非法 sourceType 抛 BusinessException
+    @Test
+    void semanticSearch_invalidSourceType_throws() {
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> knowledgeService.semanticSearch("查询", 5, "unknown", null));
+        assertEquals("不支持的检索来源类型: unknown", ex.getMessage());
+        assertEquals(HttpStatus.BAD_REQUEST, ex.getStatus());
     }
 
     // 空库初始化默认知识：插入 7 条预置内容

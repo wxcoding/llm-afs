@@ -3,12 +3,12 @@
     <h3>语义搜索结果</h3>
     <el-card v-for="(r, idx) in results" :key="idx" class="semantic-card" shadow="hover">
       <div class="semantic-header">
-        <el-tag :type="r.source === 'knowledge' ? 'success' : 'warning'" size="small">
-          {{ r.source === 'knowledge' ? '知识库' : '案例库' }}
+        <el-tag :type="r.type === 'knowledge' ? 'success' : 'warning'" size="small">
+          {{ sourceLabel(r) }}
         </el-tag>
         <span class="semantic-title">{{ r.title || '无标题' }}</span>
         <el-tag v-if="r.category" size="small" type="info">{{ r.category }}</el-tag>
-        <span class="semantic-score">相似度: {{ (r.score * 100).toFixed(1) }}%</span>
+        <span class="semantic-score">{{ scoreLabel(r.score) }}</span>
       </div>
       <div class="semantic-content">{{ r.content }}</div>
     </el-card>
@@ -19,6 +19,23 @@
 defineProps({
   results: { type: Array, default: () => [] }
 })
+
+/**
+ * 展示来源标签：优先使用后端返回的中文 source，
+ * 缺失时根据 type 回退到通用文案。
+ */
+const sourceLabel = (r) => {
+  if (r.source && r.source !== '未知来源') return r.source
+  return r.type === 'knowledge' ? '知识库' : '案例库'
+}
+
+/**
+ * 展示相关度：分数为负（未取得可信分数）时显示占位符。
+ */
+const scoreLabel = (score) => {
+  if (typeof score !== 'number' || score < 0) return '相关度: —'
+  return `相似度: ${(score * 100).toFixed(1)}%`
+}
 </script>
 
 <style scoped>

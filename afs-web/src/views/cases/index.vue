@@ -1,6 +1,6 @@
 <template>
   <div v-loading="loading" class="cases-page">
-    <!-- 类型筛选 + 操作按钮 -->
+    <!-- 类型筛选 + 搜索 + 操作按钮 -->
     <div class="filter-card">
       <div class="type-pills">
         <button
@@ -19,48 +19,75 @@
           {{ type }}
         </button>
       </div>
-      <el-button v-if="isAdmin" type="primary" @click="showAddDialog">
-        <el-icon style="margin-right: 4px"><Plus /></el-icon>新增案例
-      </el-button>
+      <div class="filter-card-right">
+        <div class="search-area">
+          <el-radio-group v-model="searchMode" size="small" @change="handleSearchModeChange">
+            <el-radio-button value="keyword">关键词</el-radio-button>
+            <el-radio-button value="semantic">语义</el-radio-button>
+          </el-radio-group>
+          <el-input
+            v-model="searchKeyword"
+            :placeholder="searchMode === 'semantic' ? '输入案情描述，按语义检索案例...' : '在当前类型内搜索...'"
+            clearable
+            style="width: 260px"
+            @keyup.enter="handleSearch"
+            @clear="handleSearchClear"
+          >
+            <template #append>
+              <el-button @click="handleSearch">搜索</el-button>
+            </template>
+          </el-input>
+        </div>
+        <el-button v-if="isAdmin" type="primary" @click="showAddDialog">
+          <el-icon style="margin-right: 4px"><Plus /></el-icon>新增案例
+        </el-button>
+      </div>
     </div>
 
-    <!-- 案例列表 -->
-    <div v-if="cases.length" class="cases-grid">
-      <el-card
-        v-for="c in cases"
-        :key="c.id"
-        shadow="hover"
-        class="case-card"
-        @click="showDetail(c)"
-      >
-        <div class="card-top">
-          <el-tag
-            :color="typeMeta[c.type]?.color || '#f56c6c'"
-            effect="dark"
-            size="small"
-            class="type-tag"
-          >
-            <el-icon v-if="typeMeta[c.type]?.icon"><component :is="typeMeta[c.type].icon" /></el-icon>
-            {{ c.type }}
-          </el-tag>
-          <span v-if="isAdmin" class="card-actions" @click.stop>
-            <el-button link type="primary" size="small" :icon="Edit" @click="showEditDialog(c)">编辑</el-button>
-            <el-button link type="danger" size="small" :icon="Delete" @click="handleDelete(c.id)">删除</el-button>
-          </span>
-        </div>
-        <h3 class="card-title">{{ c.title }}</h3>
-        <p class="card-content">{{ c.content }}</p>
-        <div v-if="c.tips" class="card-tip">
-          <span class="tip-label"><el-icon><InfoFilled /></el-icon>提示：</span>
-          <span class="tip-text">{{ c.tips }}</span>
-        </div>
+    <!-- 案例列表（关键词模式） -->
+    <div v-if="searchMode === 'keyword'" class="cases-grid">
+      <template v-if="filteredCases.length">
+        <el-card
+          v-for="c in filteredCases"
+          :key="c.id"
+          shadow="hover"
+          class="case-card"
+          @click="showDetail(c)"
+        >
+          <div class="card-top">
+            <el-tag
+              :color="typeMeta[c.type]?.color || '#f56c6c'"
+              effect="dark"
+              size="small"
+              class="type-tag"
+            >
+              <el-icon v-if="typeMeta[c.type]?.icon"><component :is="typeMeta[c.type].icon" /></el-icon>
+              {{ c.type }}
+            </el-tag>
+            <span v-if="isAdmin" class="card-actions" @click.stop>
+              <el-button link type="primary" size="small" :icon="Edit" @click="showEditDialog(c)">编辑</el-button>
+              <el-button link type="danger" size="small" :icon="Delete" @click="handleDelete(c.id)">删除</el-button>
+            </span>
+          </div>
+          <h3 class="card-title">{{ c.title }}</h3>
+          <p class="card-content">{{ c.content }}</p>
+          <div v-if="c.tips" class="card-tip">
+            <span class="tip-label"><el-icon><InfoFilled /></el-icon>提示：</span>
+            <span class="tip-text">{{ c.tips }}</span>
+          </div>
+        </el-card>
+      </template>
+      <el-card v-else shadow="never" class="empty-card">
+        <el-empty :description="searchKeyword ? '当前类型下未找到匹配的案例' : '暂无案例，点击右上角新增'" :image-size="120" />
       </el-card>
     </div>
 
-    <!-- 空状态 -->
-    <el-card v-else shadow="never">
-      <el-empty description="暂无案例，点击右上角新增" :image-size="120" />
-    </el-card>
+    <!-- 语义搜索结果 -->
+    <div v-else>
+      <SemanticResultList v-if="semanticResults.length > 0" :results="semanticResults" />
+      <el-empty v-else-if="semanticSearched" description="未找到相关案例" />
+      <el-empty v-else description="输入案情描述后点击搜索，基于语义检索案例库" />
+    </div>
 
     <!-- 详情弹窗 -->
     <el-dialog v-model="detailVisible" width="640px">
@@ -116,12 +143,14 @@
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus, Phone, Connection, ChatDotRound, TrendCharts, InfoFilled, Edit, Delete } from '@element-plus/icons-vue'
 import { storeToRefs } from 'pinia'
 import { getAllCases, getCasesByType, addCase, updateCase, deleteCase } from '@/api/cases'
+import { semanticSearch } from '@/api/knowledge'
 import { useUserStore } from '@/stores/user'
+import SemanticResultList from '@/components/business/SemanticResultList.vue'
 
 // 仅管理员可见案例增删改操作
 const { isAdmin } = storeToRefs(useUserStore())
@@ -138,6 +167,10 @@ const typeMeta = {
 const cases = ref([])
 const loading = ref(false)
 const selectedType = ref('')
+const searchKeyword = ref('')
+const searchMode = ref('keyword')
+const semanticResults = ref([])
+const semanticSearched = ref(false)
 const detailVisible = ref(false)
 const formVisible = ref(false)
 const isEdit = ref(false)
@@ -151,8 +184,26 @@ const form = ref({
   tips: ''
 })
 
+// 关键词模式下在已加载案例内做本地过滤
+const filteredCases = computed(() => {
+  const kw = searchKeyword.value?.trim()
+  if (!kw) return cases.value
+  const lower = kw.toLowerCase()
+  return cases.value.filter(c => {
+    return (
+      (c.title && c.title.toLowerCase().includes(lower)) ||
+      (c.content && c.content.toLowerCase().includes(lower)) ||
+      (c.tips && c.tips.toLowerCase().includes(lower)) ||
+      (c.type && c.type.toLowerCase().includes(lower))
+    )
+  })
+})
+
 const selectType = (type) => {
   selectedType.value = type
+  // 切换类型时清空语义结果，重新走关键词全量加载
+  semanticResults.value = []
+  semanticSearched.value = false
   loadCases()
 }
 
@@ -167,6 +218,49 @@ const loadCases = async () => {
     }
   } finally {
     loading.value = false
+  }
+}
+
+const handleSearchModeChange = () => {
+  semanticResults.value = []
+  semanticSearched.value = false
+}
+
+const handleSearchClear = () => {
+  // 清空关键词后，关键词模式自动回到当前类型的全量（computed 已处理）
+  // 语义模式重置搜索状态
+  if (searchMode.value === 'semantic') {
+    semanticResults.value = []
+    semanticSearched.value = false
+  }
+}
+
+const handleSearch = () => {
+  if (searchMode.value === 'semantic') {
+    if (!searchKeyword.value?.trim()) {
+      ElMessage.warning('请输入检索内容')
+      return
+    }
+    doSemanticSearch()
+  }
+  // 关键词模式靠 computed 自动过滤，不需要额外请求
+}
+
+const doSemanticSearch = async () => {
+  if (!searchKeyword.value?.trim()) return
+  try {
+    const res = await semanticSearch(
+      searchKeyword.value,
+      10,
+      'scamcase',
+      selectedType.value || undefined
+    )
+    if (res.success) {
+      semanticResults.value = res.data || []
+      semanticSearched.value = true
+    }
+  } catch (e) {
+    // 拦截器已统一提示错误
   }
 }
 
@@ -251,6 +345,19 @@ onMounted(() => {
   flex-wrap: wrap;
 }
 
+.filter-card-right {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.search-area {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .type-pills {
   display: flex;
   flex-wrap: wrap;
@@ -290,6 +397,10 @@ onMounted(() => {
   cursor: pointer;
   display: flex;
   flex-direction: column;
+}
+
+.empty-card {
+  grid-column: 1 / -1;
 }
 
 .card-top {

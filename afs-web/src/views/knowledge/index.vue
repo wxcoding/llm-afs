@@ -2,7 +2,8 @@
   <div class="knowledge-page">
     <FilterBar>
       <template #left>
-        <el-select v-model="selectedCategory" placeholder="选择分类" style="width: 150px" @change="loadKnowledge">
+        <el-select v-model="selectedCategory" :disabled="searchMode === 'semantic'"
+                   placeholder="选择分类" style="width: 150px" @change="loadKnowledge">
           <el-option label="全部分类" value="" />
           <el-option
             v-for="option in categoryOptions"
@@ -40,6 +41,7 @@
       <template v-if="searchMode === 'semantic'">
         <SemanticResultList v-if="semanticResults.length > 0" :results="semanticResults" />
         <el-empty v-else-if="semanticSearched" description="未找到相关内容" />
+        <el-empty v-else description="输入内容后点击搜索，基于语义检索知识库" />
       </template>
 
       <template v-else>
@@ -163,7 +165,11 @@ const scheduleVectorStatusPolling = () => {
 }
 
 const handleSearch = () => {
-  if (searchMode.value === 'semantic' && searchKeyword.value) {
+  if (searchMode.value === 'semantic') {
+    if (!searchKeyword.value?.trim()) {
+      ElMessage.warning('请输入检索内容')
+      return
+    }
     doSemanticSearch()
   } else {
     loadKnowledge()
@@ -171,9 +177,9 @@ const handleSearch = () => {
 }
 
 const doSemanticSearch = async () => {
-  if (!searchKeyword.value) return
+  if (!searchKeyword.value?.trim()) return
   try {
-    const res = await semanticSearch(searchKeyword.value, 10)
+    const res = await semanticSearch(searchKeyword.value, 10, 'knowledge')
     if (res.success) {
       semanticResults.value = res.data || []
       semanticSearched.value = true

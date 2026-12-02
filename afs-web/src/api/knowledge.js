@@ -32,8 +32,10 @@ export const deleteKnowledge = (id) => {
 
 // ==================== 搜索与向量同步 ====================
 
-export const semanticSearch = (query, topK = 5) => {
-  return request.get('/knowledge/search/semantic', { params: { query, topK } })
+export const semanticSearch = (query, topK = 5, sourceType = 'knowledge', caseType) => {
+  const params = { query, topK, sourceType }
+  if (caseType) params.caseType = caseType
+  return request.get('/knowledge/search/semantic', { params })
 }
 
 // ==================== 文档上传 ====================

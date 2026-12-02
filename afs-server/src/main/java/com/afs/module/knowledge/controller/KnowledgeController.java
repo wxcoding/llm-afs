@@ -137,18 +137,24 @@ public class KnowledgeController {
     // ==================== 搜索与向量同步 ====================
 
     /**
-     * 语义搜索，基于向量相似度检索
+     * 语义搜索，基于向量相似度检索指定来源
      *
-     * @param query 搜索查询
-     * @param topK 返回结果数量
+     * @param query      搜索查询
+     * @param topK       返回结果数量
+     * @param sourceType 检索来源，"knowledge"（默认）或 "scamcase"
+     * @param caseType   可选的案例类型过滤，仅 sourceType=scamcase 时生效
      * @return 语义搜索结果列表
      */
-    @Operation(summary = "语义搜索", description = "基于向量相似度的语义搜索")
+    @Operation(summary = "语义搜索", description = "基于向量相似度的语义搜索，可限定来源")
     @GetMapping("/search/semantic")
     public Result<List<Map<String, Object>>> semanticSearch(
             @Parameter(description = "搜索查询", required = true) @RequestParam String query,
-            @Parameter(description = "返回结果数量") @RequestParam(defaultValue = "5") int topK) {
-        return Result.success(knowledgeService.semanticSearch(query, topK));
+            @Parameter(description = "返回结果数量") @RequestParam(defaultValue = "5") int topK,
+            @Parameter(description = "检索来源：knowledge / scamcase")
+            @RequestParam(defaultValue = "knowledge") String sourceType,
+            @Parameter(description = "案例类型过滤，仅 sourceType=scamcase 时生效")
+            @RequestParam(required = false) String caseType) {
+        return Result.success(knowledgeService.semanticSearch(query, topK, sourceType, caseType));
     }
 
     /**

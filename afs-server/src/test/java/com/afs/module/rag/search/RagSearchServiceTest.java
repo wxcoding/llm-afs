@@ -8,9 +8,12 @@ import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -100,6 +103,39 @@ class RagSearchServiceTest {
 
         assertEquals("RAG 检索失败", exception.getMessage());
         assertEquals(1, exception.getCause().getSuppressed().length);
+    }
+
+    @Test
+    void threeArgSearchRelevant_passesSameFiltersToPrimaryAndFallback() {
+        SearchStrategyResolver strategyResolver = mock(SearchStrategyResolver.class);
+        SearchStrategy hybridStrategy = mock(SearchStrategy.class);
+        SearchStrategy vectorStrategy = mock(SearchStrategy.class);
+        RagSearchService ragSearchService = new RagSearchService(
+                mock(VectorStore.class), strategyResolver, mock(RerankService.class));
+        Map<String, Object> filters = Map.of("type", "knowledge");
+        List<Document> fallbackResults = documents(2);
+
+        when(strategyResolver.getStrategy()).thenReturn(hybridStrategy);
+        when(strategyResolver.getStrategy("vector")).thenReturn(vectorStrategy);
+        when(hybridStrategy.getName()).thenReturn("hybrid");
+        when(hybridStrategy.search(eq("query"), eq(filters), eq(5)))
+                .thenThrow(new IllegalStateException("hybrid failed"));
+        when(vectorStrategy.search(eq("query"), eq(filters), eq(5))).thenReturn(fallbackResults);
+        ReflectionTestUtils.setField(ragSearchService, "rerankEnabled", false);
+
+        assertEquals(fallbackResults, ragSearchService.searchRelevant("query", 5, filters));
+        verify(hybridStrategy).search(eq("query"), eq(filters), eq(5));
+        verify(vectorStrategy).search(eq("query"), eq(filters), eq(5));
+    }
+
+    @Test
+    void filterCacheKey_sortsEntriesAndHandlesEmpty() {
+        assertEquals("all", RagSearchService.filterCacheKey(null));
+        assertEquals("all", RagSearchService.filterCacheKey(Map.of()));
+        assertEquals("type=knowledge", RagSearchService.filterCacheKey(Map.of("type", "knowledge")));
+        // 乱序输入，排序后固定为 k1=v1&k2=v2
+        assertEquals("category=电信诈骗&type=scamcase",
+                RagSearchService.filterCacheKey(Map.of("type", "scamcase", "category", "电信诈骗")));
     }
 
     private static List<Document> documents(int count) {
