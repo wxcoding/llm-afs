@@ -78,7 +78,7 @@ md.renderer.rules.link_open = (tokens, idx, options, env, self) => {
 }
 
 /**
- * 根据 blockquote 内容关键词自动着色：
+ * 根据 blockquote 内部文本关键词自动着色：
  * - 警告类（含 ⚠️、警告、96110、立即、危险）→ 红色警告卡
  * - 提示类（含 💡、提示、建议、方法、技巧）→ 绿色提示卡
  * - 其他 → 默认蓝色提示卡
@@ -89,35 +89,27 @@ const blockquoteClassify = (text) => {
   return 'blockquote-info'
 }
 
-// 在渲染阶段给每个 blockquote 注入语义 class，后续 CSS 按 class 着色
-md.renderer.rules.blockquote_open = (tokens, idx, options, env, self) => {
-  const classname = blockquoteClassify(env && env.blockquoteText || '')
-  return `<blockquote class="${classname}">`
-}
-
-const renderedContent = computed(() => {
-  const raw = props.msg.content || ''
-  // 先用基础 token 遍历拿到整段 blockquote 内部文本，便于后续分类
-  const tokens = md.parse(raw, {})
-  md.__envBlockquote = ''
+// 在 markdown-it core 阶段给 blockquote token 注入语义 class，
+// 内部遍历 token 是 md parser 的本职工作，不属于 Vue computed 的副作用范畴。
+md.core.ruler.after('inline', 'blockquote-classify', (state) => {
+  const tokens = state.tokens
   for (let i = 0; i < tokens.length; i++) {
-    const t = tokens[i]
-    if (t.type === 'blockquote_open') {
-      let inner = ''
-      let depth = 1
-      let j = i + 1
-      while (j < tokens.length && depth > 0) {
-        const tj = tokens[j]
-        if (tj.type === 'blockquote_open') depth++
-        else if (tj.type === 'blockquote_close') depth--
-        else if (tj.content) inner += tj.content
-        j++
-      }
-      t.attrSet('class', blockquoteClassify(inner))
+    if (tokens[i].type !== 'blockquote_open') continue
+    let inner = ''
+    let depth = 1
+    let j = i + 1
+    while (j < tokens.length && depth > 0) {
+      const tj = tokens[j]
+      if (tj.type === 'blockquote_open') depth++
+      else if (tj.type === 'blockquote_close') depth--
+      else if (tj.content) inner += tj.content
+      j++
     }
+    tokens[i].attrSet('class', blockquoteClassify(inner))
   }
-  return md.renderer.render(tokens, md.options, {})
 })
+
+const renderedContent = computed(() => md.render(props.msg.content || ''))
 
 // 时间展示规则：今天只显示时分，昨天加"昨天"，更早显示月日；跨年再补年份
 const pad = (n) => String(n).padStart(2, '0')
