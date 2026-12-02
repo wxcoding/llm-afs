@@ -28,7 +28,7 @@ env:
   POSTGRES_USER: postgres
   POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
   POSTGRES_DB: afs
-  AI_DASHSCOPE_MODEL: deepseek-v4.1-flash-1017
+  AI_DASHSCOPE_MODEL: qwen4-max
 
 jobs:
   # ==================== 构建阶段 ====================
