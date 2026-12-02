@@ -380,6 +380,28 @@ class ChatServiceTest {
     }
 
     @Test
+    void 客户端取消时保存已生成的部分回答() {
+        when(sessionMapper.selectById(14L)).thenReturn(ownedSession(14L, 1L));
+        when(ragSearchService.searchWithMetadata(anyString(), eq(5))).thenReturn(new ArrayList<>());
+        stubEmptyHistory();
+        // 先产出一块内容，然后永远挂起，模拟生成中途被客户端取消
+        stubChatClient(Flux.just(chunk("部分回答")).concatWith(Flux.never()));
+
+        StepVerifier.create(chatService.sendMessageStream(1L, 14L, "问题"))
+                .expectNextMatches(e -> e.data().contains("\"sessionId\":14"))
+                .expectNextMatches(e -> e.data().contains("部分回答"))
+                .thenCancel()
+                .verify();
+
+        // 用户消息 + 助手部分回答，各入库一次
+        ArgumentCaptor<ChatMessage> msgCaptor = ArgumentCaptor.forClass(ChatMessage.class);
+        verify(messageMapper, times(2)).insert(msgCaptor.capture());
+        ChatMessage assistantMsg = msgCaptor.getAllValues().get(1);
+        assertEquals("assistant", assistantMsg.getRole());
+        assertEquals("部分回答", assistantMsg.getContent());
+    }
+
+    @Test
     void 获取用户会话列表按时间倒序() {
         ChatSession s = new ChatSession();
         s.setId(1L);

@@ -95,11 +95,19 @@ const loadHistory = async (id) => {
 }
 
 const selectSession = (id) => {
+  if (loading.value) {
+    interruptGeneration()
+    loadSessions().catch(() => {})
+  }
   sessionId.value = id
   loadHistory(id)
 }
 
 const newChat = () => {
+  if (loading.value) {
+    interruptGeneration()
+    loadSessions().catch(() => {})
+  }
   sessionId.value = null
   messages.value = []
   inputMessage.value = ''
@@ -179,7 +187,8 @@ const sendMessage = async (content) => {
     const assistantIndex = messages.value.length
     messages.value.push(assistantMessage)
 
-    abortController = new AbortController()
+    const controller = new AbortController()
+    abortController = controller
     const response = await fetch('/api/chat/send', {
       method: 'POST',
       headers: {
@@ -187,7 +196,7 @@ const sendMessage = async (content) => {
         Authorization: `Bearer ${userStore.token}`
       },
       body: JSON.stringify(params),
-      signal: abortController.signal
+      signal: controller.signal
     })
 
     if (response.status === 401) {
@@ -273,9 +282,18 @@ const sendMessage = async (content) => {
       }
     }
   } finally {
-    loading.value = false
-    abortController = null
+    if (abortController === controller) {
+      loading.value = false
+      abortController = null
+    }
   }
+}
+
+// 中止在途生成流并复位 loading，用于切换会话/点新对话时立即响应
+const interruptGeneration = () => {
+  abortController?.abort()
+  abortController = null
+  loading.value = false
 }
 
 const stopGeneration = () => {

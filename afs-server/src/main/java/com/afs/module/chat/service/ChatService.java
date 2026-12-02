@@ -271,6 +271,15 @@ public class ChatService {
                                 System.currentTimeMillis() - aiStart, responseBuilder.length());
                         saveAssistantMessage(sessionId, responseBuilder.toString(), sources, false);
                     })
+                    // 客户端主动取消（Reactor cancel）：保存已生成的半截回答，避免刷新历史丢失
+                    .doOnCancel(() -> {
+                        String partial = responseBuilder.toString();
+                        if (partial.isEmpty()) {
+                            return;
+                        }
+                        log.info("客户端中止生成，保存已生成内容，长度: {} 字", partial.length());
+                        saveAssistantMessage(sessionId, partial, sources, false);
+                    })
                     .onErrorResume(e -> {
                         logAiError(e);
                         String fallback = buildDegradedAnswer(resolveDegradedMessage(e), excerptSources);
