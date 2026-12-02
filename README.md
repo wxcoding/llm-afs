@@ -1,113 +1,30 @@
 # 智能反诈系统
 
-基于 Spring Boot 3.4 + Spring AI + Vue 3 的防诈骗知识问答系统。以知识库与诈骗案例为可信数据源，通过 RAG 将相关内容注入通义千问提示词，提供带引用来源的流式多轮问答。
+面向反诈知识问答的 RAG 系统。以知识库与诈骗案例为可信数据源，通过混合检索 + ReRank 精排为通义千问组装上下文，回答附带来源引用并支持流式多轮对话。
 
 ![Java 17](https://img.shields.io/badge/Java-17-007396?logo=openjdk&logoColor=white)
 ![Spring Boot 3.4](https://img.shields.io/badge/Spring%20Boot-3.4-6DB33F?logo=springboot&logoColor=white)
 ![Spring AI 1.1](https://img.shields.io/badge/Spring%20AI-1.1-6DB33F)
 ![Vue 3](https://img.shields.io/badge/Vue-3-4FC08D?logo=vuedotjs&logoColor=white)
-![PostgreSQL 17 + pgvector](https://img.shields.io/badge/PostgreSQL%2017%20%2B%20pgvector-316192?logo=postgresql&logoColor=white)
-![Redis 7](https://img.shields.io/badge/Redis-7-DC382D?logo=redis&logoColor=white)
 [![CI/CD](https://img.shields.io/github/actions/workflow/status/wxcoding/llm-afs/ci-cd.yml?branch=master&label=CI%2FCD)](https://github.com/wxcoding/llm-afs/actions/workflows/ci-cd.yml)
 
-## 🌐 在线体验
+## 在线体验
 
-地址：[智能反诈系统](http://111.229.151.104:3000/) 默认账号 `admin`，密码 `admin123`
+在线体验：[智能反诈系统](http://111.229.151.104:3000/)，默认账号 `admin`，密码 `admin123`。
 
-## 📸 界面预览
+> 演示环境为低配单机，内存紧张时可能短暂不可用；不影响评估，可看[界面预览](#界面预览)，或按[快速开始](#快速开始)在本地一键启动。
 
-| 登录页 | 首页看板 |
-| :---: | :---: |
-| ![登录页](docs/images/login.png) | ![首页看板](docs/images/dashboard.png) |
+## 设计与取舍
 
-| 智能问答 | 智能问答（附来源引用） |
-| :---: | :---: |
-| ![智能问答](docs/images/chat-welcome.png) | ![智能问答](docs/images/chat-citations.png) |
+- **混合检索而非纯向量**：反诈领域专有名词（刷单返利、杀猪盘、虚假征信）在向量空间区分度低，pgvector 与 PostgreSQL 全文并行召回，RRF 融合后可选 ReRank 精排；任一路超时或失败降级为单通道，不阻断主流程。
+- **可溯源引用与一致性**：仅展示重排分数达标的片段，分数归一化到 0~1；模型降级时同步清空来源，保证历史回放与首次渲染一致。
+- **全链路兜底**：向量检索超时 → 仅全文召回；检索整体失败 → 纯向量；RAG 失败 → 纯对话；AI 异常 → 差异化错误提示。
+- **异步入库状态机**：`PENDING → PROCESSING → SUCCESS/FAILED` 全程可追溯，Embedding 接口并发限流下线程池使用 CallerRunsPolicy 背压，服务重启自动恢复中断任务。
+- **安全与工程化**：JWT + Redis 黑名单可吊销令牌，登录失败计数锁定，会话逐条校验归属防止水平越权；46 个测试类、380+ 单测，CI 每次 push 执行构建、测试与镜像推送。
 
-| 知识库管理 | 案例分析 |
-| :---: | :---: |
-| ![知识库管理](docs/images/knowledge.png) | ![案例分析](docs/images/cases.png) |
+## 快速开始
 
-## 🛠️ 技术栈
-
-| 分类 | 技术 |
-|------|------|
-| 后端 | Spring Boot 3.4、Spring MVC、MyBatis-Plus、Flyway |
-| AI | Spring AI 1.1、通义千问（Chat/Embedding/ReRank） |
-| 存储 | PostgreSQL 17 + pgvector、Redis 7、Caffeine |
-| 解析 | PDFBox 3、Apache POI 5、CommonMark、Apache Tika 2.9 |
-| 前端 | Vue 3、Vue Router 4、Pinia、Element Plus、Vite 5 |
-| 可观测性 | Actuator、Micrometer + Prometheus、JSON 日志 |
-| 部署 | Docker、Docker Compose、Nginx、GitHub Actions（CI/CD） |
-
-## 🎯 功能特性
-
-- **智能问答**：多轮会话、SSE 流式输出、RAG 增强、回答附带来源引用
-- **混合检索**：pgVector 向量 + PostgreSQL 全文双通道、RRF 融合、ReRank 重排
-- **知识库**：PDF / Word / Markdown / Excel / TXT 解析、语义搜索、标签、版本回滚、审核流转
-- **案例库**：诈骗案例 CRUD、按类型筛选、自动同步向量索引
-- **用户与安全**：JWT 鉴权、登出即吊销（Redis 黑名单）、登录失败锁定防爆破、RBAC 双角色
-- **系统管理**：统计看板、消息反馈、系统参数配置、数据字典
-
-## 🏗️ 系统架构
-
-详细架构图和 RAG 检索流程见 [系统架构](docs/系统架构.md)；检索与引用回归案例见 [RAG 评估集](docs/RAG评估集.md)。
-
-**简要说明**：
-- **分层结构**：客户端（Vue 3）→ Nginx → 应用层（Spring Boot）→ 外部服务（PostgreSQL + Redis + 阿里云百炼）
-- **RAG 检索链路**：查询扩展（仅关键词通道）→ 向量 + PostgreSQL 全文双通道召回 → RRF 融合 → ReRank 重排 → 上下文组装 → LLM 流式输出
-- **多级降级**：向量通道超时/失败 → 仅全文召回；检索整体失败 → 纯向量兜底；RAG 超时 → 纯 AI 对话；AI 调用异常 → 兜底文案
-
-## 📁 项目结构
-
-```text
-llm-afs/
-├── afs-server/                  # Spring Boot 后端
-│   ├── src/
-│   │   ├── main/java/com/afs/
-│   │   │   ├── common/          # Result 统一响应 / 注解 / 常量
-│   │   │   ├── security/        # JwtUtil / 鉴权与角色拦截器 / 令牌黑名单 / 登录限流
-│   │   │   ├── config/          # AI、异步线程池、CORS、鉴权、OpenAPI、初始化
-│   │   │   ├── module/
-│   │   │   │   ├── chat/        # 会话、消息、SSE 流式对话
-│   │   │   │   ├── knowledge/   # 知识库、文档上传、标签、版本、审核
-│   │   │   │   ├── scamcase/    # 诈骗案例库
-│   │   │   │   ├── user/        # 注册登录与用户管理
-│   │   │   │   ├── stats/       # 数据统计
-│   │   │   │   ├── feedback/    # 消息反馈
-│   │   │   │   ├── sysconfig/   # 系统参数配置
-│   │   │   │   ├── system/      # 数据字典
-│   │   │   │   └── rag/         # RAG 核心
-│   │   │   │       ├── ingestion/   # 文档切分与索引写入 / 线程池派发、处理与中断恢复
-│   │   │   │       ├── search/      # 策略解析、混合/向量检索、分词、过滤
-│   │   │   │       ├── query/       # 查询扩展
-│   │   │   │       ├── rerank/      # ReRank 重排
-│   │   │   │       └── context/     # 上下文组装
-│   │   │   └── util/            # DocumentParser
-│   │   ├── main/resources/
-│   │   │   ├── application.yml
-│   │   │   ├── logback-spring.xml   # json-log profile 切换 JSON 结构化日志
-│   │   │   └── db/migration/    # Flyway V1 ~ V18
-│   │   └── test/java/com/afs/   # 单元测试
-│   ├── Dockerfile
-│   └── pom.xml
-├── afs-web/                     # Vue 3 前端
-│   ├── src/                     # api / components / router / stores / views
-│   ├── Dockerfile
-│   ├── nginx.conf
-│   └── vite.config.js
-├── docker-compose.yml / docker-compose.prod.yml
-├── .env.example
-├── deployment.md                # 服务器部署与运维说明
-├── docs/
-│   ├── 系统架构.md                # 系统架构与 RAG 流程详解
-│   └── RAG评估集.md               # 检索与引用回归案例
-└── README.md
-```
-
-## 🚀 快速开始
-
-环境：Docker Compose 2.0+、阿里云百炼 API Key。Compose 会启动前端、后端、PostgreSQL 和 Redis，Redis 无需单独安装。
+环境要求：Docker Compose 2.0+、阿里云百炼 API Key。Compose 会一并启动前端、后端、PostgreSQL 与 Redis。
 
 ```bash
 git clone https://github.com/wxcoding/llm-afs.git && cd llm-afs
@@ -115,48 +32,50 @@ cp .env.example .env        # 至少填写 POSTGRES_PASSWORD 和 AI_DASHSCOPE_AP
 docker compose up -d --build
 ```
 
-访问 http://localhost:3000 ，默认管理员账号 `admin`，密码 `admin123`（Flyway 迁移脚本 V16 自动初始化）。
+访问 <http://localhost:3000>，默认管理员账号 `admin`，密码 `admin123`（Flyway 迁移脚本 V16 初始化）。
 
-> 本地默认使用百炼官方兼容接口，可通过 `AI_DASHSCOPE_BASE_URL` 覆盖；Chat、Embedding、ReRank 模型需先在百炼控制台开通，并按实际可用模型名调整 `AI_DASHSCOPE_MODEL` 与 `application.yml` 中的 embedding/rerank 模型。
+> 默认使用百炼官方兼容接口，Chat、Embedding、ReRank 模型需先在百炼控制台开通并配置正确名称。服务器部署与运维见 [deployment.md](deployment.md)。
 
-详细部署见 [deployment.md](deployment.md)。
+## 本地开发
 
+后端依赖：JDK 17+、Maven 3.8+；先 `docker compose up -d postgres redis` 启动数据库与缓存，再 `cd afs-server && mvn spring-boot:run`。
 
-## 💻 本地开发
+前端依赖：Node.js 22+、pnpm 11.1.3；`cd afs-web && pnpm install && pnpm dev`。
 
-后端环境：JDK 17+、Maven 3.8+、阿里云百炼 API Key。PostgreSQL 17 + pgvector 和 Redis 7 可使用 Docker Compose 启动：
+后端启动后接口文档位于 <http://localhost:8080/swagger-ui.html>（生产默认关闭）。
 
-```bash
-# 在项目根目录创建 .env，并设置 POSTGRES_PASSWORD
-cp .env.example .env
-docker compose up -d postgres redis
-```
+## 界面预览
 
-本机直接运行后端时，数据库地址和 Redis 地址默认是 `localhost`。`.env` 不会被 Maven 或 IDE 自动加载，需在运行配置或终端环境中显式设置 `DB_PASSWORD`（与 `.env` 中 `POSTGRES_PASSWORD` 相同）和 `AI_DASHSCOPE_API_KEY`，然后启动：
+<details>
+<summary>展开查看全部页面（智能问答 / 登录 / 看板 / 知识库 / 案例）</summary>
 
-```bash
-cd afs-server
-mvn spring-boot:run
-```
+| 智能问答（附引用来源） | 登录页 |
+| :---: | :---: |
+| ![智能问答](docs/images/chat-citations.png) | ![登录页](docs/images/login.png) |
 
-停止依赖服务可运行 `docker compose stop postgres redis`。
+| 首页看板 | 智能问答欢迎页 |
+| :---: | :---: |
+| ![首页看板](docs/images/dashboard.png) | ![智能问答欢迎](docs/images/chat-welcome.png) |
 
-前端环境：Node.js 22+、pnpm 11.1.3（可通过 Corepack 启用）。
+| 知识库管理 | 案例分析 |
+| :---: | :---: |
+| ![知识库管理](docs/images/knowledge.png) | ![案例分析](docs/images/cases.png) |
 
-```bash
-cd afs-web
-corepack enable
-pnpm install --frozen-lockfile
-pnpm test
-pnpm dev
-```
+</details>
 
-环境变量清单见 [.env.example](.env.example)；RAG、检索超时、防爆破、JWT 有效期等见 [application.yml](afs-server/src/main/resources/application.yml)。
+## 已知限制
 
-## 🎨 设计要点
+- 演示环境为单机 Docker Compose 部署，低配机偶发不可用。
+- 问答效果依赖阿里云百炼侧模型的开通状态与账户额度。
+- 测试以 Mockito 单元测试为主，未包含依赖真实外部服务的集成测试。
 
-- **RAG 全链路**：切分、稳定 chunkId（`sourceType:sourceId:index`）、双通道召回、RRF、ReRank 显式实现，各环节可独立配置与降级
-- **异步入库 + 状态机**：`PENDING → PROCESSING → SUCCESS/FAILED` 全程可追溯，CallerRunsPolicy 背压，重启自动恢复中断任务
-- **多级降级**：Redis 故障 fail-open；检索与 AI 链路逐级降级，外部依赖异常不影响主流程
-- **安全闭环**：JWT + Redis 黑名单实现可吊销令牌；失败计数防爆破；BCrypt 加密；RBAC 拦截
-- **可观测性**：Actuator + Prometheus，`json-log` profile 一键切换 JSON 日志接入 ELK / Loki
+## 更多文档
+
+- [系统架构与 RAG 流程](docs/系统架构.md)
+- [RAG 检索与引用回归案例](docs/RAG评估集.md)
+- [服务器部署与运维](deployment.md)
+- [环境变量清单](.env.example)
+
+## License
+
+[MIT](LICENSE)
