@@ -132,10 +132,10 @@ public class RagSearchService {
      * <p>score 是 0~1 的相关性分数（越大越相关），-1 表示本次未取得可信分数。</p>
      */
     @Cacheable(value = "vectorSearch",
-            key = "#query + '_' + #topK + '_all'",
-            unless = "#result == null || #result.isEmpty()")
+            key = "T(com.afs.module.rag.search.CacheKeyBuilder).normalizeQuery(#query) + '_' + #topK + '_all'")
     public List<Map<String, Object>> searchWithMetadata(String query, int topK) {
-        return mapDocuments(searchRelevant(query, topK, null));
+        String normalized = CacheKeyBuilder.normalizeQuery(query);
+        return mapDocuments(searchRelevant(normalized, topK, null));
     }
 
     /**
@@ -144,10 +144,10 @@ public class RagSearchService {
      * <p>缓存 key 已包含 filters 的规范字符串表示，不同来源不会互相污染。</p>
      */
     @Cacheable(value = "vectorSearch",
-            key = "#query + '_' + #topK + '_' + T(com.afs.module.rag.search.RagSearchService).filterCacheKey(#filters)",
-            unless = "#result == null || #result.isEmpty()")
+            key = "T(com.afs.module.rag.search.CacheKeyBuilder).normalizeQuery(#query) + '_' + #topK + '_' + T(com.afs.module.rag.search.RagSearchService).filterCacheKey(#filters)")
     public List<Map<String, Object>> searchWithMetadata(String query, int topK, Map<String, Object> filters) {
-        return mapDocuments(searchRelevant(query, topK, filters));
+        String normalized = CacheKeyBuilder.normalizeQuery(query);
+        return mapDocuments(searchRelevant(normalized, topK, filters));
     }
 
     /**
