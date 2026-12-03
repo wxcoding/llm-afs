@@ -2,6 +2,7 @@ package com.afs.module.rag.ingestion;
 
 import com.afs.module.knowledge.entity.Knowledge;
 import com.afs.module.knowledge.mapper.KnowledgeMapper;
+import com.afs.module.scamcase.mapper.ScamCaseMapper;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -25,6 +26,8 @@ class RagIngestionRecoveryTest {
 
     @Mock
     private KnowledgeMapper knowledgeMapper;
+    @Mock
+    private ScamCaseMapper scamCaseMapper;
     @Mock
     private RagIngestionDispatcher ragIngestionDispatcher;
 

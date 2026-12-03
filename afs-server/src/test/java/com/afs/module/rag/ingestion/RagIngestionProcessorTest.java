@@ -124,6 +124,7 @@ class RagIngestionProcessorTest {
         scamCase.setType("电信诈骗");
         scamCase.setContent("内容");
         scamCase.setTips("提示");
+        scamCase.setStatus("ACTIVE");
         when(scamCaseMapper.selectById(5L)).thenReturn(scamCase);
 
         ragIngestionProcessor.processScamCase(5L);
@@ -131,12 +132,13 @@ class RagIngestionProcessorTest {
         verify(ragIngestionService).addScamCaseDocument(5L, "案例", "电信诈骗", "内容", "提示");
     }
 
-    // 案例内容为空：清除索引
+    // 案例内容为空：清除索引（status 非 ACTIVE 或内容空都走 else 分支）
     @Test
     void processScamCase_emptyContent_deletesIndex() {
         ScamCase scamCase = new ScamCase();
         scamCase.setId(6L);
         scamCase.setContent(null);
+        scamCase.setStatus("ACTIVE");
         when(scamCaseMapper.selectById(6L)).thenReturn(scamCase);
 
         ragIngestionProcessor.processScamCase(6L);
@@ -151,6 +153,7 @@ class RagIngestionProcessorTest {
         ScamCase scamCase = new ScamCase();
         scamCase.setId(7L);
         scamCase.setContent("内容");
+        scamCase.setStatus("ACTIVE");
         when(scamCaseMapper.selectById(7L)).thenReturn(scamCase);
         doThrow(new RuntimeException("向量库不可用"))
                 .when(ragIngestionService).addScamCaseDocument(any(), any(), any(), any(), any());
