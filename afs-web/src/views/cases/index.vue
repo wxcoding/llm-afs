@@ -58,15 +58,26 @@
           @click="showDetail(c)"
         >
           <div class="card-top">
-            <el-tag
-              :color="typeMeta[c.type]?.color || '#f56c6c'"
-              effect="dark"
-              size="small"
-              class="type-tag"
-            >
-              <el-icon v-if="typeMeta[c.type]?.icon"><component :is="typeMeta[c.type].icon" /></el-icon>
-              {{ c.type }}
-            </el-tag>
+            <div class="type-tag-group">
+              <el-tag
+                :color="typeMeta[c.type]?.color || '#f56c6c'"
+                effect="dark"
+                size="small"
+                class="type-tag"
+              >
+                <el-icon v-if="typeMeta[c.type]?.icon"><component :is="typeMeta[c.type].icon" /></el-icon>
+                {{ c.type }}
+              </el-tag>
+              <el-tag
+                v-if="isAdmin && c.vectorStatus"
+                :type="getVectorStatusPresentation(c.vectorStatus).tagType"
+                size="small"
+                effect="plain"
+                class="vector-tag"
+              >
+                {{ getVectorStatusPresentation(c.vectorStatus).text }}
+              </el-tag>
+            </div>
             <span v-if="isAdmin" class="card-actions" @click.stop>
               <el-button link type="primary" size="small" :icon="Edit" @click="showEditDialog(c)">编辑</el-button>
               <el-button link type="danger" size="small" :icon="Delete" @click="handleDelete(c.id)">删除</el-button>
@@ -155,6 +166,7 @@ import { semanticSearch } from '@/api/knowledge'
 import { useUserStore } from '@/stores/user'
 import FilterBar from '@/components/common/FilterBar.vue'
 import SemanticResultList from '@/components/business/SemanticResultList.vue'
+import { getVectorStatusPresentation } from '@/utils/vectorStatus'
 
 // 仅管理员可见案例增删改操作
 const { isAdmin } = storeToRefs(useUserStore())
@@ -393,7 +405,7 @@ onMounted(() => {
 /* 卡片网格 */
 .cases-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(380px, 1fr));
   gap: 16px;
 }
 
@@ -401,6 +413,7 @@ onMounted(() => {
   cursor: pointer;
   display: flex;
   flex-direction: column;
+  transition: box-shadow 0.2s;
 }
 
 .empty-card {
@@ -414,8 +427,19 @@ onMounted(() => {
   margin-bottom: 12px;
 }
 
+.card-top .type-tag-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
 .type-tag {
   border: none;
+}
+
+.vector-tag {
+  flex-shrink: 0;
 }
 
 .card-actions {

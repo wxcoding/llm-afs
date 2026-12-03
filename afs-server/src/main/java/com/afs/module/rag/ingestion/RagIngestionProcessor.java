@@ -75,11 +75,13 @@ public class RagIngestionProcessor {
         }
         updateCaseVectorStatus(id, VectorStatus.PROCESSING);
         try {
-            if (scamCase.getContent() != null && !scamCase.getContent().isEmpty()) {
+            if ("ACTIVE".equals(scamCase.getStatus())
+                    && scamCase.getContent() != null && !scamCase.getContent().isEmpty()) {
                 ragIngestionService.addScamCaseDocument(
                         scamCase.getId(), scamCase.getTitle(), scamCase.getType(),
                         scamCase.getContent(), scamCase.getTips());
             } else {
+                // 非 ACTIVE 状态或正文为空：确保索引被清除
                 ragIngestionService.deleteScamCaseDocument(id);
             }
             updateCaseVectorStatus(id, VectorStatus.SUCCESS);

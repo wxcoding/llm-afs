@@ -33,6 +33,9 @@ public class ScamCase {
     /** 防骗提示 */
     private String tips;
 
+    /** 业务状态：ACTIVE-已发布，PENDING_REVIEW-待审核 */
+    private String status;
+
     /** 向量化处理状态：PENDING/PROCESSING/SUCCESS/FAILED */
     private String vectorStatus;
 
