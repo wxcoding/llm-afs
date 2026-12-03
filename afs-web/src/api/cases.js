@@ -27,3 +27,21 @@ export const deleteCase = (id) => {
 export const getVectorStatusStats = () => {
   return request.get('/cases/vector-status')
 }
+
+// ==================== 审核流程 ====================
+
+export const submitCaseAudit = (data) => {
+  return request.post('/cases/audit/submit', data)
+}
+
+export const getPendingCaseAudits = () => {
+  return request.get('/cases/audit/pending')
+}
+
+export const approveCaseAudit = (auditId, auditUserId, comment) => {
+  return request.post(`/cases/audit/${auditId}/approve`, null, { params: { auditUserId, comment } })
+}
+
+export const rejectCaseAudit = (auditId, auditUserId, comment) => {
+  return request.post(`/cases/audit/${auditId}/reject`, null, { params: { auditUserId, comment } })
+}

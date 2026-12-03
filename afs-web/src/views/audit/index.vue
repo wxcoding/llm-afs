@@ -1,101 +1,108 @@
 <template>
   <div v-loading="loading" class="audit-page">
-    <el-card v-if="pendingAudits.length === 0" shadow="never">
-      <el-empty description="暂无待审核内容" />
-    </el-card>
+    <el-tabs v-model="activeTab" class="audit-tabs">
+      <!-- 知识审核 -->
+      <el-tab-pane label="知识审核" name="knowledge">
+        <div v-if="knowledgeAudits.length === 0" class="empty-wrap">
+          <el-empty description="暂无待审核的知识" />
+        </div>
+        <div v-else class="audit-list">
+          <el-card v-for="item in knowledgeAudits" :key="'k-' + item.id" shadow="never" class="audit-card">
+            <template #header>
+              <div class="audit-header">
+                <span class="audit-title">{{ item.title }}</span>
+                <el-tag type="warning">待审核</el-tag>
+              </div>
+            </template>
+            <div class="audit-content">
+              <p><strong>分类：</strong>{{ item.category }}</p>
+              <p><strong>提交时间：</strong>{{ formatTime(item.submitTime) }}</p>
+              <el-divider />
+              <p class="content-text">{{ item.content }}</p>
+            </div>
+            <AuditActionBar
+              v-model:comment="item.auditComment"
+              :loading="submittingId === item.id"
+              @approve="handleApproveKnowledge(item)"
+              @reject="handleRejectKnowledge(item)"
+            />
+          </el-card>
+        </div>
+      </el-tab-pane>
 
-    <div v-else class="audit-list">
-      <el-card v-for="item in pendingAudits" :key="item.id" shadow="never" class="audit-card">
-        <template #header>
-          <div class="audit-header">
-            <span class="audit-title">{{ item.title }}</span>
-            <el-tag type="warning">待审核</el-tag>
-          </div>
-        </template>
-        <div class="audit-content">
-          <p><strong>分类：</strong>{{ item.category }}</p>
-          <p><strong>提交时间：</strong>{{ formatTime(item.submitTime) }}</p>
-          <el-divider />
-          <p class="content-text">{{ item.content }}</p>
+      <!-- 案例审核 -->
+      <el-tab-pane label="案例审核" name="case">
+        <div v-if="caseAudits.length === 0" class="empty-wrap">
+          <el-empty description="暂无待审核的案例" />
         </div>
-        <div class="audit-actions">
-          <el-input v-model="item.auditComment" type="textarea" :rows="2" placeholder="审核意见（可选）" />
-          <div class="action-buttons">
-            <el-button
-              type="success"
+        <div v-else class="audit-list">
+          <el-card v-for="item in caseAudits" :key="'c-' + item.id" shadow="never" class="audit-card">
+            <template #header>
+              <div class="audit-header">
+                <span class="audit-title">{{ item.title }}</span>
+                <el-tag type="warning">待审核</el-tag>
+              </div>
+            </template>
+            <div class="audit-content">
+              <p><strong>类型：</strong>{{ item.type }}</p>
+              <p><strong>提交时间：</strong>{{ formatTime(item.submitTime) }}</p>
+              <el-divider />
+              <p class="content-text">{{ item.content }}</p>
+              <p v-if="item.tips" class="content-text tip-text">
+                <strong>防范提示：</strong>{{ item.tips }}
+              </p>
+            </div>
+            <AuditActionBar
+              v-model:comment="item.auditComment"
               :loading="submittingId === item.id"
-              :disabled="submittingId === item.id"
-              @click="handleApprove(item)"
-            >通过</el-button>
-            <el-button
-              type="danger"
-              :loading="submittingId === item.id"
-              :disabled="submittingId === item.id"
-              @click="handleReject(item)"
-            >拒绝</el-button>
-          </div>
+              @approve="handleApproveCase(item)"
+              @reject="handleRejectCase(item)"
+            />
+          </el-card>
         </div>
-      </el-card>
-    </div>
+      </el-tab-pane>
+    </el-tabs>
   </div>
 </template>
 
 <script setup>
 import { ref, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { getPendingAudits, approveAudit, rejectAudit } from '@/api/knowledge'
+import { getPendingAudits, approveAudit as approveKnowledge, rejectAudit as rejectKnowledge } from '@/api/knowledge'
+import { getPendingCaseAudits, approveCaseAudit, rejectCaseAudit } from '@/api/cases'
 import { useUserStore } from '@/stores/user'
+import AuditActionBar from './AuditActionBar.vue'
 
 const userStore = useUserStore()
-const pendingAudits = ref([])
+
+const activeTab = ref('knowledge')
+const knowledgeAudits = ref([])
+const caseAudits = ref([])
 const loading = ref(false)
 const submittingId = ref(null)
 
-const loadAudits = async () => {
-  loading.value = true
+const loadKnowledgeAudits = async () => {
   try {
     const res = await getPendingAudits()
-    pendingAudits.value = (res.data || []).map(item => ({ ...item, auditComment: '' }))
+    knowledgeAudits.value = (res.data || []).map(item => ({ ...item, auditComment: '' }))
   } catch (error) {
-    console.error('加载审核列表失败:', error)
-  } finally {
-    loading.value = false
+    console.error('加载知识审核列表失败:', error)
   }
 }
 
-const handleApprove = async (item) => {
-  submittingId.value = item.id
+const loadCaseAudits = async () => {
   try {
-    await approveAudit(item.id, userStore.userId, item.auditComment)
-    ElMessage.success('审核通过')
-    loadAudits()
+    const res = await getPendingCaseAudits()
+    caseAudits.value = (res.data || []).map(item => ({ ...item, auditComment: '' }))
   } catch (error) {
-    // 拦截器已统一提示错误
-  } finally {
-    submittingId.value = null
+    console.error('加载案例审核列表失败:', error)
   }
 }
 
-const handleReject = async (item) => {
-  try {
-    await ElMessageBox.confirm('确认拒绝该条审核？', '提示', {
-      confirmButtonText: '确定',
-      cancelButtonText: '取消',
-      type: 'warning'
-    })
-  } catch (e) {
-    return
-  }
-  submittingId.value = item.id
-  try {
-    await rejectAudit(item.id, userStore.userId, item.auditComment)
-    ElMessage.success('已拒绝')
-    loadAudits()
-  } catch (error) {
-    // 拦截器已统一提示错误
-  } finally {
-    submittingId.value = null
-  }
+const loadAll = async () => {
+  loading.value = true
+  await Promise.all([loadKnowledgeAudits(), loadCaseAudits()])
+  loading.value = false
 }
 
 const formatTime = (time) => {
@@ -103,14 +110,78 @@ const formatTime = (time) => {
   return new Date(time).toLocaleString('zh-CN')
 }
 
+// 知识审核
+const handleApproveKnowledge = async (item) => {
+  submittingId.value = item.id
+  try {
+    await approveKnowledge(item.id, userStore.userId, item.auditComment)
+    ElMessage.success('审核通过')
+    loadKnowledgeAudits()
+  } catch (e) {
+  } finally {
+    submittingId.value = null
+  }
+}
+
+const handleRejectKnowledge = async (item) => {
+  try {
+    await ElMessageBox.confirm('确认拒绝该条知识审核？', '提示', { type: 'warning' })
+  } catch { return }
+  submittingId.value = item.id
+  try {
+    await rejectKnowledge(item.id, userStore.userId, item.auditComment)
+    ElMessage.success('已拒绝')
+    loadKnowledgeAudits()
+  } catch (e) {
+  } finally {
+    submittingId.value = null
+  }
+}
+
+// 案例审核
+const handleApproveCase = async (item) => {
+  submittingId.value = item.id
+  try {
+    await approveCaseAudit(item.id, userStore.userId, item.auditComment)
+    ElMessage.success('审核通过')
+    loadCaseAudits()
+  } catch (e) {
+  } finally {
+    submittingId.value = null
+  }
+}
+
+const handleRejectCase = async (item) => {
+  try {
+    await ElMessageBox.confirm('确认拒绝该条案例审核？', '提示', { type: 'warning' })
+  } catch { return }
+  submittingId.value = item.id
+  try {
+    await rejectCaseAudit(item.id, userStore.userId, item.auditComment)
+    ElMessage.success('已拒绝')
+    loadCaseAudits()
+  } catch (e) {
+  } finally {
+    submittingId.value = null
+  }
+}
+
 onMounted(() => {
-  loadAudits()
+  loadAll()
 })
 </script>
 
 <style scoped>
 .audit-page {
   padding: 0;
+}
+
+.audit-tabs {
+  margin-top: -4px;
+}
+
+.empty-wrap {
+  padding-top: 60px;
 }
 
 .audit-list {
@@ -142,14 +213,11 @@ onMounted(() => {
   line-height: 1.6;
 }
 
-.audit-actions {
-  margin-top: 12px;
-}
-
-.action-buttons {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
+.tip-text {
   margin-top: 10px;
+  padding: 8px 12px;
+  background: #f5f7fa;
+  border-radius: 4px;
+  font-size: 13px;
 }
 </style>
