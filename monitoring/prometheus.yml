@@ -1,0 +1,13 @@
+# Prometheus 抓取配置
+# 管理端点使用独立端口 9090，未映射到宿主机，通过容器网络访问。
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  - job_name: afs-server
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["afs-server:9090"]
+        labels:
+          application: afs-server

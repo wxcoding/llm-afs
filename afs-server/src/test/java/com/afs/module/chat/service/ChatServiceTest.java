@@ -1,6 +1,7 @@
 package com.afs.module.chat.service;
 
 import com.afs.exception.BusinessException;
+import com.afs.metrics.RagMetrics;
 import com.afs.module.chat.entity.ChatMessage;
 import com.afs.module.chat.entity.ChatSession;
 import com.afs.module.chat.mapper.ChatMessageMapper;
@@ -8,6 +9,7 @@ import com.afs.module.chat.mapper.ChatSessionMapper;
 import com.afs.module.rag.context.RagContextBuilder;
 import com.afs.module.rag.search.RagSearchService;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -69,7 +71,8 @@ class ChatServiceTest {
         ragSearchService = mock(RagSearchService.class);
         ragContextBuilder = mock(RagContextBuilder.class);
         chatService = new ChatService(sessionMapper, messageMapper, chatClient,
-                ragSearchService, ragContextBuilder, new ObjectMapper());
+                ragSearchService, ragContextBuilder, new ObjectMapper(),
+                new RagMetrics(new SimpleMeterRegistry()));
         // 直接 new 出来的实例不会注入 @Value，检索超时需手动赋值，否则超时为 0 会立即降级
         ReflectionTestUtils.setField(chatService, "ragSearchTimeoutSeconds", 10L);
     }

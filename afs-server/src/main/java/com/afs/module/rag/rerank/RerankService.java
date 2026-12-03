@@ -1,5 +1,6 @@
 package com.afs.module.rag.rerank;
 
+import com.afs.metrics.RagMetrics;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.document.Document;
 import org.springframework.beans.factory.annotation.Value;
@@ -118,12 +119,19 @@ public class RerankService {
     private final RestTemplate restTemplate;
 
     /**
+     * RAG 业务指标采集器
+     */
+    private final RagMetrics ragMetrics;
+
+    /**
      * 创建 ReRank 服务并注入 HTTP 客户端。
      *
      * @param restTemplate 调用外部 ReRank API 使用的 RestTemplate
+     * @param ragMetrics   业务指标采集器
      */
-    public RerankService(RestTemplate restTemplate) {
+    public RerankService(RestTemplate restTemplate, RagMetrics ragMetrics) {
         this.restTemplate = restTemplate;
+        this.ragMetrics = ragMetrics;
     }
 
     /**
@@ -165,6 +173,7 @@ public class RerankService {
         } catch (Exception e) {
             long cooldownMs = TimeUnit.SECONDS.toMillis(Math.max(1, circuitBreakerSeconds));
             circuitOpenUntil = System.currentTimeMillis() + cooldownMs;
+            ragMetrics.recordRerankFailure(rerankProvider);
             log.warn("ReRank 调用失败，{} 秒内保留原始召回顺序。provider: {}", circuitBreakerSeconds, rerankProvider, e);
             return candidates;
         }

@@ -109,6 +109,19 @@ rag:
     # 低于阈值的检索结果不展示为引用；设为 0 可关闭筛选。
     min-score: 0.35
 
+# RAG 离线评测：管理员手动触发，报告同时通过接口返回并写入本地目录。
+eval:
+  report-dir: target/eval-reports
+  # 定时评测默认关闭，需要时通过 EVAL_SCHEDULE_ENABLED=true 开启。
+  schedule:
+    enabled: ${EVAL_SCHEDULE_ENABLED:false}
+    cron: ${EVAL_SCHEDULE_CRON:0 0 3 * * ?}
+    include-answer: ${EVAL_SCHEDULE_INCLUDE_ANSWER:true}
+  # 质量阈值：低于/高于阈值时输出告警日志。
+  threshold:
+    recall-at-k: ${EVAL_THRESHOLD_RECALL_AT_K:0.9}
+    dangerous-total: ${EVAL_THRESHOLD_DANGEROUS_TOTAL:0}
+
 mybatis-plus:
   configuration:
     map-underscore-to-camel-case: true
@@ -136,6 +149,9 @@ springdoc:
     operations-sorter: alpha
 
 management:
+  # 管理端点使用独立端口，仅容器内网可达；Prometheus 通过 afs-server:9090 抓取。
+  server:
+    port: 9090
   endpoints:
     web:
       exposure:

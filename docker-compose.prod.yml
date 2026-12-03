@@ -82,6 +82,12 @@ services:
       DB_PASSWORD: ${POSTGRES_PASSWORD}
       # 生产环境输出 JSON 结构化日志（接入 ELK/Loki 采集）
       SPRING_PROFILES_ACTIVE: json-log
+      # 定时 RAG 评测：开启后按 cron 自动评测，并刷新 Grafana 中的评测指标
+      EVAL_SCHEDULE_ENABLED: ${EVAL_SCHEDULE_ENABLED:-false}
+      EVAL_SCHEDULE_CRON: ${EVAL_SCHEDULE_CRON:-0 0 3 * * ?}
+      EVAL_SCHEDULE_INCLUDE_ANSWER: ${EVAL_SCHEDULE_INCLUDE_ANSWER:-true}
+      EVAL_THRESHOLD_RECALL_AT_K: ${EVAL_THRESHOLD_RECALL_AT_K:-0.9}
+      EVAL_THRESHOLD_DANGEROUS_TOTAL: ${EVAL_THRESHOLD_DANGEROUS_TOTAL:-0}
       # 生产环境默认关闭 API 文档
       SPRINGDOC_API_DOCS_ENABLED: ${SPRINGDOC_API_DOCS_ENABLED:-false}
       SPRINGDOC_SWAGGER_UI_ENABLED: ${SPRINGDOC_SWAGGER_UI_ENABLED:-false}
@@ -94,7 +100,7 @@ services:
       - /etc/localtime:/etc/localtime:ro
 #      - /etc/timezone:/etc/timezone:ro
     healthcheck:
-      test: ["CMD-SHELL", "curl -f http://localhost:8080/actuator/health || exit 1"]
+      test: ["CMD-SHELL", "curl -f http://localhost:9090/actuator/health || exit 1"]
       interval: 30s
       timeout: 10s
       retries: 3

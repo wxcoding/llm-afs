@@ -1,6 +1,8 @@
 package com.afs.module.rag.search;
 
+import com.afs.metrics.RagMetrics;
 import com.afs.module.rag.rerank.RerankService;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.document.Document;
 import org.springframework.ai.vectorstore.VectorStore;
@@ -27,7 +29,8 @@ class RagSearchServiceTest {
         SearchStrategy strategy = mock(SearchStrategy.class);
         RerankService reRankService = mock(RerankService.class);
         RagSearchService ragSearchService = new RagSearchService(
-                mock(VectorStore.class), strategyResolver, reRankService);
+                mock(VectorStore.class), strategyResolver, reRankService,
+                new RagMetrics(new SimpleMeterRegistry()));
         List<Document> candidates = documents(20);
         List<Document> finalResults = candidates.subList(0, 7);
 
@@ -51,7 +54,8 @@ class RagSearchServiceTest {
         SearchStrategy strategy = mock(SearchStrategy.class);
         RerankService reRankService = mock(RerankService.class);
         RagSearchService ragSearchService = new RagSearchService(
-                mock(VectorStore.class), strategyResolver, reRankService);
+                mock(VectorStore.class), strategyResolver, reRankService,
+                new RagMetrics(new SimpleMeterRegistry()));
         List<Document> results = documents(5);
 
         when(strategyResolver.getStrategy()).thenReturn(strategy);
@@ -71,7 +75,8 @@ class RagSearchServiceTest {
         SearchStrategy hybridStrategy = mock(SearchStrategy.class);
         SearchStrategy vectorStrategy = mock(SearchStrategy.class);
         RagSearchService ragSearchService = new RagSearchService(
-                mock(VectorStore.class), strategyResolver, mock(RerankService.class));
+                mock(VectorStore.class), strategyResolver, mock(RerankService.class),
+                new RagMetrics(new SimpleMeterRegistry()));
         List<Document> fallbackResults = documents(2);
 
         when(strategyResolver.getStrategy()).thenReturn(hybridStrategy);
@@ -90,7 +95,8 @@ class RagSearchServiceTest {
         SearchStrategy hybridStrategy = mock(SearchStrategy.class);
         SearchStrategy vectorStrategy = mock(SearchStrategy.class);
         RagSearchService ragSearchService = new RagSearchService(
-                mock(VectorStore.class), strategyResolver, mock(RerankService.class));
+                mock(VectorStore.class), strategyResolver, mock(RerankService.class),
+                new RagMetrics(new SimpleMeterRegistry()));
 
         when(strategyResolver.getStrategy()).thenReturn(hybridStrategy);
         when(strategyResolver.getStrategy("vector")).thenReturn(vectorStrategy);
@@ -111,7 +117,8 @@ class RagSearchServiceTest {
         SearchStrategy hybridStrategy = mock(SearchStrategy.class);
         SearchStrategy vectorStrategy = mock(SearchStrategy.class);
         RagSearchService ragSearchService = new RagSearchService(
-                mock(VectorStore.class), strategyResolver, mock(RerankService.class));
+                mock(VectorStore.class), strategyResolver, mock(RerankService.class),
+                new RagMetrics(new SimpleMeterRegistry()));
         Map<String, Object> filters = Map.of("type", "knowledge");
         List<Document> fallbackResults = documents(2);
 

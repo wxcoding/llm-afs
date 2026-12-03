@@ -1,0 +1,55 @@
+# - 监控栈（Prometheus + Grafana）
+#
+# 与主 compose 文件叠加使用，共用 afs-network，Prometheus 通过容器名抓取管理端点：
+#   开发: docker compose -f docker-compose.yml -f docker-compose.monitoring.yml up -d
+#   生产: docker compose -f docker-compose.prod.yml -f docker-compose.monitoring.yml up -d
+#
+# 访问入口：
+#   - Prometheus: http://localhost:9091
+#   - Grafana:    http://localhost:3001（默认 admin/admin，可用 GRAFANA_PASSWORD 覆盖）
+#
+# afs-server 的 9090 管理端口不映射到宿主机，仅容器内网可达。
+
+services:
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    container_name: afs-prometheus
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=15d
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    ports:
+      - "9091:9090"
+    networks:
+      - afs-network
+
+  grafana:
+    image: grafana/grafana:11.3.0
+    container_name: afs-grafana
+    restart: unless-stopped
+    depends_on:
+      - prometheus
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-admin}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      TZ: Asia/Shanghai
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana_data:/var/lib/grafana
+    ports:
+      - "3001:3000"
+    networks:
+      - afs-network
+
+volumes:
+  prometheus_data:
+  grafana_data:
+
+networks:
+  afs-network:
+    driver: bridge

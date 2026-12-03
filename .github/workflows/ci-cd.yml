@@ -218,6 +218,28 @@ jobs:
           source: docker-compose.prod.yml
           target: ${{ secrets.SERVER_PROJECT_PATH }}/${{ env.APP_NAME }}/
 
+      # 上传监控栈编排文件
+      - name: 上传 docker-compose.monitoring.yml
+        uses: appleboy/scp-action@v0.1.4
+        with:
+          host: ${{ secrets.SERVER_HOST }}
+          username: ${{ secrets.SERVER_USER }}
+          key: ${{ secrets.SERVER_SSH_KEY }}
+          port: ${{ secrets.SERVER_SSH_PORT || 22 }}
+          source: docker-compose.monitoring.yml
+          target: ${{ secrets.SERVER_PROJECT_PATH }}/${{ env.APP_NAME }}/
+
+      # 上传 Prometheus / Grafana 配置与仪表盘
+      - name: 上传监控配置目录
+        uses: appleboy/scp-action@v0.1.4
+        with:
+          host: ${{ secrets.SERVER_HOST }}
+          username: ${{ secrets.SERVER_USER }}
+          key: ${{ secrets.SERVER_SSH_KEY }}
+          port: ${{ secrets.SERVER_SSH_PORT || 22 }}
+          source: monitoring
+          target: ${{ secrets.SERVER_PROJECT_PATH }}/${{ env.APP_NAME }}/
+
       # 执行部署
       - name: 执行服务器部署
         uses: appleboy/ssh-action@v1.2.0
@@ -251,6 +273,11 @@ jobs:
             AI_DASHSCOPE_API_KEY=${{ secrets.AI_DASHSCOPE_API_KEY }}
             AI_DASHSCOPE_MODEL=${{ env.AI_DASHSCOPE_MODEL }}
             JWT_SECRET=${{ secrets.JWT_SECRET }}
+            # 监控栈 Grafana 管理员账号（建议在仓库 Secrets 中覆盖默认值）
+            GRAFANA_USER=${{ secrets.GRAFANA_USER || 'admin' }}
+            GRAFANA_PASSWORD=${{ secrets.GRAFANA_PASSWORD || 'admin' }}
+            # 定时 RAG 评测：默认开启，每天 03:00 刷新增量指标；可用仓库 Variables 关闭
+            EVAL_SCHEDULE_ENABLED=${{ vars.EVAL_SCHEDULE_ENABLED || 'true' }}
             EOF
             chmod 600 .env
 
@@ -268,10 +295,16 @@ jobs:
               exit 1
             fi
 
-            # 断言后端健康端点，非 200 直接失败
-            curl -fsS http://localhost:8080/actuator/health
+            # 断言后端健康端点（管理端口已独立为 9090，仅在容器内网可达）
+            docker exec afs-server curl -fsS http://localhost:9090/actuator/health
             echo ""
-            docker compose -f docker-compose.prod.yml ps
+
+            # 监控栈为可选增强：叠加启动，失败只告警，不影响已通过健康检查的主服务
+            if ! docker compose -f docker-compose.prod.yml -f docker-compose.monitoring.yml up -d; then
+              echo "::warning::监控栈启动失败，主服务不受影响"
+            fi
+
+            docker compose -f docker-compose.prod.yml -f docker-compose.monitoring.yml ps
 
             # 清理
             docker image prune -f

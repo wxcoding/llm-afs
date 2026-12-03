@@ -1,5 +1,6 @@
 package com.afs.module.rag.search;
 
+import com.afs.metrics.RagMetrics;
 import com.afs.module.rag.rerank.RerankService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -34,6 +35,9 @@ public class RagSearchService {
 
     /** ReRank 重排序服务 */
     private final RerankService rerankService;
+
+    /** RAG 业务指标采集器 */
+    private final RagMetrics ragMetrics;
 
     /** 向量库元数据过滤表达式构造器 */
     private final FilterExpressionBuilder filterBuilder = new FilterExpressionBuilder();
@@ -100,13 +104,16 @@ public class RagSearchService {
                 results = rerankService.rerank(query, results).stream().limit(topK).toList();
             }
             String strategyDesc = rerankEnabled ? strategy.getName() + "+rerank" : strategy.getName();
+            long elapsed = System.currentTimeMillis() - startTime;
+            ragMetrics.recordRagSearch(elapsed, strategyDesc);
+            ragMetrics.recordRagResults(results.size());
             log.info("RAG 检索完成，结果数: {}, 策略: {}, 过滤: {}, 耗时: {}ms",
-                    results.size(), strategyDesc, filterCacheKey(filters),
-                    System.currentTimeMillis() - startTime);
+                    results.size(), strategyDesc, filterCacheKey(filters), elapsed);
             return results;
         } catch (Exception e) {
             log.error("RAG 检索失败，topK: {}, 策略: {}", topK, strategy.getName(), e);
             if (!"vector".equals(strategy.getName())) {
+                ragMetrics.recordRagFallback();
                 try {
                     SearchStrategy fallback = strategyResolver.getStrategy("vector");
                     log.warn("策略 {} 检索失败，尝试纯向量策略降级", strategy.getName());

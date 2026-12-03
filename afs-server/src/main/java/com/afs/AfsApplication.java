@@ -3,11 +3,13 @@ package com.afs;
 import org.mybatis.spring.annotation.MapperScan;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.scheduling.annotation.EnableScheduling;
 
 /**
  * @author guanwx
  */
 @SpringBootApplication
+@EnableScheduling
 @MapperScan("com.afs.module.**.mapper")
 public class AfsApplication {
 

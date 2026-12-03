@@ -8,28 +8,38 @@
 用户浏览器
     │  http://<服务器IP>:3000
     ▼
-┌──────────────┐   /api    ┌──────────────┐   JDBC   ┌────────────────┐
-│   afs-web    │ ────────▶ │  afs-server  │ ───────▶ │  afs-postgres  │
-│  Nginx :80   │           │    :8080     │          │  pgvector :5432│
-└──────────────┘           └──────┬───────┘          └────────────────┘
-                                 │
-                                 ├── Redis TCP :6379 ──▶ ┌──────────────┐
-                                 │                       │    redis     │
-                                 │                       │     :6379    │
-                                 │                       └──────────────┘
-                                 │ HTTPS
-                                 ▼
-                         阿里云百炼 DashScope
+┌──────────────┐   /api    ┌─────────────────────┐   JDBC   ┌────────────────┐
+│   afs-web    │ ────────▶ │      afs-server     │ ───────▶ │  afs-postgres  │
+│  Nginx :80   │           │ :8080 / 管理 :9090  │          │  pgvector :5432│
+└──────────────┘           └──────────┬──────────┘          └────────────────┘
+                                      │
+                    ┌─────────────────┼──────────────────┐
+                    │                 │                  │
+           Redis :6379          HTTPS │     /actuator/prometheus（容器内网）
+                    │                 ▼                  │
+             ┌──────▼─────┐   阿里云百炼 DashScope   ┌───▼─────────┐
+             │   redis    │                           │ prometheus  │
+             └────────────┘                           │ :9090 → 9091│
+                                                      └──────┬──────┘
+                                                             │ PromQL
+                                                      ┌──────▼──────┐
+                                                      │   grafana   │
+                                                      │ :3000 → 3001│
+                                                      └─────────────┘
 ```
+
+监控栈为可选叠加，不启动时 Prometheus / Grafana 不存在，后端主流程不受影响。
 
 | 服务 | 镜像 / 构建 | 容器端口 | 说明 |
 |------|-------------|----------|------|
 | `afs-web` | Node 构建 → Nginx | `80` | 前端静态资源、`/api` 反向代理 |
-| `afs-server` | Maven 构建 → JRE | `8080` | REST API、SSE、RAG 编排 |
+| `afs-server` | Maven 构建 → JRE | `8080`、`9090` | REST API、SSE、RAG 编排；`9090` 为 Actuator/指标管理端口 |
 | `postgres` | `pgvector/pgvector:pg17` | `5432` | 业务数据、向量与全文索引 |
 | `redis` | `redis:7-alpine` | `6379` | 登录失败计数、JWT 吊销黑名单、系统配置和字典缓存 |
+| `prometheus` | `prom/prometheus:v2.55.1` | `9090`（宿主机 `9091`） | 抓取后端指标，保留 15 天 |
+| `grafana` | `grafana/grafana:11.3.0` | `3000`（宿主机 `3001`） | 预置 RAG 指标与评测看板 |
 
-上述是容器内部端口，不代表都对公网开放。生产 Compose 将前端映射到宿主机 `3000`，数据库仅绑定宿主机回环地址 `127.0.0.1:5432`，Redis 不发布宿主机端口；后端当前默认映射宿主机 `8080`，建议通过防火墙限制该端口，或调整 Compose 只允许本机访问。公网通常只需开放前端入口。
+上述是容器内部端口，不代表都对公网开放。生产 Compose 将前端映射到宿主机 `3000`，数据库仅绑定宿主机回环地址 `127.0.0.1:5432`，Redis 不发布宿主机端口；后端 `8080` 默认映射宿主机，建议通过防火墙限制。**管理端口 `9090` 不映射到宿主机**，只允许 Prometheus 通过 Compose 内网访问。监控栈为可选叠加（`docker-compose.monitoring.yml`），Grafana 映射宿主机 `3001`、Prometheus 映射 `9091`，同样建议限制来源 IP。
 
 ### Redis 服务说明
 
@@ -106,6 +116,17 @@ AI_DASHSCOPE_BASE_URL=https://dashscope.aliyuncs.com/compatible-mode
 AI_DASHSCOPE_MODEL=qwen4-max
 
 JWT_SECRET=请替换为足够长的随机字符串
+
+# 监控栈（仅叠加 docker-compose.monitoring.yml 时生效）
+GRAFANA_USER=admin
+GRAFANA_PASSWORD=请替换为强密码
+
+# 定时 RAG 评测（Compose 默认关闭；GitHub Actions 部署默认开启）
+EVAL_SCHEDULE_ENABLED=false
+EVAL_SCHEDULE_CRON=0 0 3 * * ?
+EVAL_SCHEDULE_INCLUDE_ANSWER=true
+EVAL_THRESHOLD_RECALL_AT_K=0.9
+EVAL_THRESHOLD_DANGEROUS_TOTAL=0
 ```
 
 说明：
@@ -116,6 +137,8 @@ JWT_SECRET=请替换为足够长的随机字符串
 - 生产环境保持 Swagger 关闭；需要临时调试时再设置 `SPRINGDOC_API_DOCS_ENABLED=true` 和 `SPRINGDOC_SWAGGER_UI_ENABLED=true`。
 - 前后端同源反向代理时通常无需调整 CORS；分离部署时通过 `APP_CORS_ALLOWED_ORIGINS` 配置实际域名。
 - 使用镜像部署时，补充 `REGISTRY`、`IMAGE_NAME_SERVER`、`IMAGE_NAME_WEB`、`IMAGE_TAG`。
+- `GRAFANA_USER` / `GRAFANA_PASSWORD` 只在启用监控栈时使用，默认 `admin/admin`，生产环境必须修改；Grafana 的 3001 与 Prometheus 的 9091 建议只对可信 IP 开放。
+- `EVAL_SCHEDULE_ENABLED=true` 后按 `EVAL_SCHEDULE_CRON`（默认每天 03:00）自动执行离线评测；`EVAL_SCHEDULE_INCLUDE_ANSWER=false` 只评测检索、不消耗模型额度。阈值只影响告警日志，不会中断服务。
 - 其余变量的含义与默认值见 [.env.example](.env.example) 和 [docker-compose.prod.yml](docker-compose.prod.yml)。
 
 ## 4. 手动部署
@@ -142,11 +165,30 @@ docker compose -f docker-compose.prod.yml ps
 
 首次启动会自动执行 Flyway 迁移、初始化默认数据，并补齐缺失的向量索引（不清空、不重建已有索引）。
 
+如需一并启动 Prometheus + Grafana，叠加监控编排：
+
+```bash
+docker compose -f docker-compose.prod.yml -f docker-compose.monitoring.yml up -d
+```
+
+监控栈依赖仓库中的 `docker-compose.monitoring.yml` 和 `monitoring/` 目录，不会改动应用栈配置。启动后 Grafana 位于 `http://<服务器IP>:3001`，Prometheus 位于 `http://<服务器IP>:9091`。
+
 ### 4.3 验证
 
 ```bash
-curl -f http://localhost:8080/actuator/health
+# 后端健康检查（管理端口 9090 仅在容器内网可达）
+docker exec afs-server curl -f http://localhost:9090/actuator/health
 curl -f http://localhost:3000/health
+
+# 已启用监控栈时
+curl -f http://localhost:9091/-/healthy
+curl -f http://localhost:3001/api/health
+```
+
+查看后端暴露的业务指标：
+
+```bash
+docker exec afs-server curl -s http://localhost:9090/actuator/prometheus | grep '^afs_'
 ```
 
 访问 `http://<服务器IP>:3000` 打开前端。若使用镜像部署，可跳过本地构建：
@@ -162,6 +204,9 @@ docker compose -f docker-compose.prod.yml up -d
 cd /opt/llm-afs
 git pull
 docker compose -f docker-compose.prod.yml up -d --build
+
+# 已启用监控栈时同步更新
+docker compose -f docker-compose.prod.yml -f docker-compose.monitoring.yml up -d
 ```
 
 仅更新镜像时执行 `pull` + `up -d`。
@@ -192,6 +237,10 @@ docker compose -f docker-compose.prod.yml up -d --build
 | `POSTGRES_PASSWORD` | 数据库密码 |
 | `AI_DASHSCOPE_API_KEY` | 百炼 API Key |
 | `JWT_SECRET` | 生产环境 JWT 签名密钥，必须配置为足够长的随机值 |
+| `GRAFANA_USER` / `GRAFANA_PASSWORD` | 可选，Grafana 管理员账号；未配置时默认 `admin/admin`，生产建议配置 |
+| `EVAL_SCHEDULE_ENABLED` | 可选仓库 Variable，控制生产定时评测；默认 `true`，设为 `false` 可关闭 |
+
+工作流会自动上传 `docker-compose.prod.yml`、`docker-compose.monitoring.yml` 和 `monitoring/` 目录，并把监控与评测变量写入服务器 `.env`。
 
 ### 5.4 配置 SSH 密钥
 
@@ -208,10 +257,12 @@ cat deploy-key
 推送 `main` 分支自动触发，也可在 Actions 页面手动点击 `Run workflow`。
 
 ```text
-代码推送 → 后端/前端构建 → 构建并推送镜像到 ACR → SSH 部署 → 状态通知
+代码推送 → 后端/前端构建 → 构建并推送镜像到 ACR
+        → 上传编排文件与监控配置 → SSH 部署应用栈
+        → 等待健康检查 → 启动监控栈（失败仅告警）→ 状态通知
 ```
 
-部署任务会向服务器的 `.env` 写入镜像及所需配置，然后执行 `docker compose pull` 和 `up -d`。
+部署任务会向服务器的 `.env` 写入镜像、监控与评测配置，先执行 `docker compose -f docker-compose.prod.yml up -d --wait` 部署应用，并用 `docker exec afs-server curl http://localhost:9090/actuator/health` 断言健康；随后叠加 `docker-compose.monitoring.yml` 启动监控栈。监控启动失败只输出 GitHub Actions warning，不会回滚已通过健康检查的应用。
 
 ## 6. 日常运维
 
@@ -300,6 +351,53 @@ docker system prune -a -f
 docker compose -f docker-compose.prod.yml down -v
 ```
 
+### 6.6 监控与评测
+
+后端把业务指标暴露在管理端口 `9090` 的 `/actuator/prometheus`，由 Prometheus 抓取、Grafana 展示。主要指标：
+
+| 指标 | 含义 |
+|------|------|
+| `afs_chat_first_token_seconds` | 首字耗时 |
+| `afs_chat_duration_seconds{result="success\|degraded"}` | 回答总耗时，区分正常/降级 |
+| `afs_chat_degraded_total{reason=...}` | 降级次数与原因 |
+| `afs_rag_search_seconds{strategy=...}` | 检索耗时，按策略区分 |
+| `afs_rag_results` | 单次召回条数 |
+| `afs_rag_fallback_total` | 检索降级次数 |
+| `afs_rerank_failure_total{provider=...}` | 重排失败次数 |
+| `afs_eval_recall_at_k` 等 | 最近一次离线评测的质量指标 |
+
+常用命令：
+
+```bash
+# 监控栈状态与日志
+docker compose -f docker-compose.prod.yml -f docker-compose.monitoring.yml ps
+docker compose -f docker-compose.prod.yml -f docker-compose.monitoring.yml logs --tail=100 prometheus grafana
+
+# 抓取目标是否正常：浏览器打开 http://<服务器IP>:9091/targets
+# Grafana 看板：http://<服务器IP>:3001 → AFS / AFS RAG 概览
+
+# 查看评测相关日志
+docker compose -f docker-compose.prod.yml logs afs-server | grep 'RAG 评测'
+```
+
+手动触发评测并查询结果（需要管理员 Bearer Token）：
+
+```bash
+curl -X POST 'http://localhost:8080/api/eval/rag/run?includeAnswer=true' \
+  -H 'Authorization: Bearer <管理员Token>'
+
+curl 'http://localhost:8080/api/eval/rag/<runId>' \
+  -H 'Authorization: Bearer <管理员Token>'
+```
+
+评测报告同时写入容器内 `target/eval-reports/<runId>.json|.md`，可导出到宿主机：
+
+```bash
+docker cp afs-server:/app/target/eval-reports ./eval-reports
+```
+
+开启 `EVAL_SCHEDULE_ENABLED=true` 后按 cron 自动评测（默认每天 03:00）并刷新 Grafana 中的评测 Gauge；召回率低于 `EVAL_THRESHOLD_RECALL_AT_K`（默认 0.9）或危险建议数高于 `EVAL_THRESHOLD_DANGEROUS_TOTAL`（默认 0）时输出告警日志，不会中断服务。
+
 ## 7. 数据库迁移
 
 - 迁移脚本位于 `afs-server/src/main/resources/db/migration/`，当前共有 18 个脚本，编号为 `V1 ~ V18`。
@@ -315,12 +413,16 @@ docker compose -f docker-compose.prod.yml down -v
 | 容器启动失败 | `docker compose -f docker-compose.prod.yml logs afs-server`、`docker compose -f docker-compose.prod.yml config` |
 | 数据库连接失败 | `docker compose -f docker-compose.prod.yml logs postgres`，并确认 `.env` 中的用户名和密码一致 |
 | Redis 不可用 | `docker compose -f docker-compose.prod.yml ps redis`、`docker compose -f docker-compose.prod.yml logs redis`、`docker exec afs-redis redis-cli ping`；检查 Redis 健康状态及 `REDIS_PASSWORD` 是否留空 |
-| 前端 502 / 空白 | `curl -f http://localhost:8080/actuator/health`；`docker exec afs-web nginx -t`；`ss -lntp \| grep 3000` |
+| 前端 502 / 空白 | `docker exec afs-server curl -f http://localhost:9090/actuator/health`；`docker exec afs-web nginx -t`；`ss -lntp \| grep 3000` |
 | Flyway 迁移失败 | `docker compose -f docker-compose.prod.yml logs afs-server \| grep -i flyway`，检查脚本 checksum 与 SQL 语法 |
 | 向量检索异常 | 检查 `AI_DASHSCOPE_API_KEY` 与 Embedding 模型配置；调用 `POST /api/knowledge/sync-vector` 补齐缺失索引（不清空已有索引）；若向量库与 `rag_chunk` 不一致（如更换 Embedding 模型、重置过 pgvector），停服后执行 `DELETE FROM rag_chunk;` 与 `TRUNCATE vector_store;`，再启动应用即可自动全量重建 |
 | 流式回答卡顿 | 仓库 `nginx.conf` 已默认配置 `proxy_buffering off` 与 `proxy_read_timeout 300s`；若使用外部 Nginx，需确认 `/api/` 代理也关闭缓冲并调大读超时 |
+| 健康检查 404 / 部署健康断言失败 | Actuator 已迁移到管理端口 `9090`：`docker exec afs-server curl -f http://localhost:9090/actuator/health`；`9090` 不映射宿主机，宿主机上的 `localhost:8080/actuator/health` 会 404 |
+| Grafana 面板无数据 | 打开 `http://<服务器IP>:9091/targets` 确认 `afs-server` 为 UP；执行 `docker exec afs-server curl -s http://localhost:9090/actuator/prometheus \| grep afs_`；确认监控栈与应用栈在同一 `afs-network` |
+| 评测指标为 0 | 还没有完成的评测：手动触发一次，或检查 `docker compose -f docker-compose.prod.yml logs afs-server \| grep '定时 RAG 评测'`，并确认 `EVAL_SCHEDULE_ENABLED=true` |
+| 监控栈启动失败 | `docker compose -f docker-compose.prod.yml -f docker-compose.monitoring.yml logs prometheus grafana`；确认服务器能拉取 Docker Hub 镜像，且 `3001`、`9091` 未被占用 |
 | 磁盘占用过高 | `df -h`、`docker system df`、清理悬空镜像与旧日志 |
-| 端口被占用 | `ss -lntp \| grep -E '3000|8080|5432'`，修改 `.env` 中的映射端口后重启 |
+| 端口被占用 | `ss -lntp \| grep -E '3000|3001|8080|9091|5432'`，修改 `.env` 中的映射端口后重启 |
 
 ## 9. 安全清单
 
@@ -329,7 +431,9 @@ docker compose -f docker-compose.prod.yml down -v
 | 数据库密码 | 使用强密码，禁止默认值 |
 | JWT 密钥 | 使用足够长的随机字符串，定期轮换 |
 | AI API Key | 仅通过环境变量或 Secret 注入 |
-| 端口暴露 | 只开放前端入口；数据库与后端不直接对公网开放 |
+| 端口暴露 | 只开放前端入口；数据库与后端不直接对公网开放；管理端口 `9090` 不映射宿主机 |
+| 监控入口 | Grafana `3001` 与 Prometheus `9091` 仅对可信 IP 开放，或通过 SSH 隧道访问 |
+| Grafana 账号 | 修改默认 `admin/admin`，使用强密码 |
 | 接口文档 | 生产环境保持 Swagger 关闭 |
 | 传输安全 | 建议在 Nginx 或云负载均衡上配置 HTTPS |
 | 数据备份 | 定期备份数据库，并将备份文件存放在独立位置 |

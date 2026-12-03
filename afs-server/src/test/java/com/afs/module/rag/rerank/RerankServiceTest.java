@@ -1,5 +1,7 @@
 package com.afs.module.rag.rerank;
 
+import com.afs.metrics.RagMetrics;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.document.Document;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -13,7 +15,7 @@ class RerankServiceTest {
 
     @Test
     void missingProviderCredentialsPreserveCandidatesWithoutMockReranking() {
-        RerankService service = new RerankService(new RestTemplate());
+        RerankService service = new RerankService(new RestTemplate(), new RagMetrics(new SimpleMeterRegistry()));
         List<Document> candidates = List.of(
                 Document.builder().id("first").text("unrelated").build(),
                 Document.builder().id("second").text("query").build()
@@ -30,7 +32,7 @@ class RerankServiceTest {
 
     @Test
     void unknownProviderPreservesCandidatesInsteadOfFallingBackToMock() {
-        RerankService service = new RerankService(new RestTemplate());
+        RerankService service = new RerankService(new RestTemplate(), new RagMetrics(new SimpleMeterRegistry()));
         List<Document> candidates = List.of(
                 Document.builder().id("first").text("unrelated").build(),
                 Document.builder().id("second").text("query").build()

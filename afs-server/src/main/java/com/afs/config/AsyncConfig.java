@@ -39,10 +39,22 @@ public class AsyncConfig implements AsyncConfigurer {
         return executor;
     }
 
+    /** RAG 离线评测线程池：单线程串行执行，避免多次评测同时打满 Embedding / 模型接口 */
+    @Bean("evalExecutor")
+    public Executor evalExecutor() {
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setCorePoolSize(1);
+        executor.setMaxPoolSize(1);
+        executor.setQueueCapacity(2);
+        executor.setThreadNamePrefix("rag-eval-");
+        executor.setRejectedExecutionHandler(new ThreadPoolExecutor.AbortPolicy());
+        executor.initialize();
+        return executor;
+    }
+
     /** void 异步方法抛出的异常无法回传调用方，统一记录日志 */
     @Override
-    public AsyncUncaughtExceptionHandler getAsyncUncaughtExceptionHandler() {
-        return (ex, method, params) ->
+    public AsyncUncaughtExceptionHandler getAsyncUncaughtExceptionHandler() {        return (ex, method, params) ->
                 log.error("异步任务执行失败: {}.{}，参数: {}", method.getDeclaringClass().getSimpleName(),
                         method.getName(), params, ex);
     }

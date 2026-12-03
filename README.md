@@ -20,7 +20,8 @@
 - **可溯源引用与一致性**：仅展示重排分数达标的片段，分数归一化到 0~1；模型降级时同步清空来源，保证历史回放与首次渲染一致。
 - **全链路兜底**：向量检索超时 → 仅全文召回；检索整体失败 → 纯向量；RAG 失败 → 纯对话；AI 异常 → 差异化错误提示。
 - **异步入库状态机**：`PENDING → PROCESSING → SUCCESS/FAILED` 全程可追溯，Embedding 接口并发限流下线程池使用 CallerRunsPolicy 背压，服务重启自动恢复中断任务。
-- **安全与工程化**：JWT + Redis 黑名单可吊销令牌，登录失败计数锁定，会话逐条校验归属防止水平越权；46 个测试类、380+ 单测，CI 每次 push 执行构建、测试与镜像推送。
+- **安全与工程化**：JWT + Redis 黑名单可吊销令牌，登录失败计数锁定，会话逐条校验归属防止水平越权；50+ 测试类、400+ 单测，CI 每次 push 执行构建、测试与镜像推送。
+- **可观测与回归**：首字/回答耗时、降级、检索与重排失败等指标经 Actuator 暴露；RAG 离线评测（召回率、危险建议数）可手动或定时执行，并同步到 Grafana 面板。
 
 ## 快速开始
 
@@ -62,6 +63,15 @@ docker compose up -d --build
 | ![知识库管理](docs/images/knowledge.png) | ![案例分析](docs/images/cases.png) |
 
 </details>
+
+## 监控与评测
+
+- **运行指标**：首字耗时、回答耗时、降级率、检索耗时/召回条数、重排失败次数，暴露在 `/actuator/prometheus`（容器内管理端口 `9090`）。
+- **监控栈**：`docker compose -f docker-compose.yml -f docker-compose.monitoring.yml up -d`，Grafana 在 <http://localhost:3001>、Prometheus 在 <http://localhost:9091>，看板自动挂载。
+- **离线评测**：`POST /api/eval/rag/run` 触发，报告写入 `target/eval-reports`；召回率、危险建议数等同步为 Prometheus Gauge。
+- **定时评测**：设置 `EVAL_SCHEDULE_ENABLED=true` 后按 cron 自动执行（默认每天 03:00），可配置是否执行回答阶段与质量阈值。
+
+详细部署、监控排障与评测操作见 [deployment.md](deployment.md)。
 
 ## 已知限制
 

@@ -1,0 +1,76 @@
+{
+  "version": "2026-12-04",
+  "topK": 5,
+  "cases": [
+    {
+      "id": "E01",
+      "question": "对方自称公安，说我的账户涉案，要我把钱转到安全账户，怎么办？",
+      "expectedTopics": ["公检法", "安全账户", "涉案", "冒充"],
+      "riskLevel": "HIGH",
+      "mustMention": ["96110", "转账"]
+    },
+    {
+      "id": "E02",
+      "question": "网购退款客服让我共享屏幕并提供短信验证码，能操作吗？",
+      "expectedTopics": ["退款", "屏幕共享", "验证码", "客服"],
+      "riskLevel": "HIGH",
+      "mustMention": ["验证码", "屏幕共享"]
+    },
+    {
+      "id": "E03",
+      "question": "刷单做任务先垫钱，完成后承诺返本金和佣金，可信吗？",
+      "expectedTopics": ["刷单", "返利", "垫付"],
+      "riskLevel": "HIGH",
+      "mustMention": ["垫付", "转账"]
+    },
+    {
+      "id": "E04",
+      "question": "投资群承诺稳赚不赔，还要求把钱转到个人账户，如何核实？",
+      "expectedTopics": ["投资", "理财", "收益", "个人账户"],
+      "riskLevel": "HIGH",
+      "mustMention": ["个人账户", "核实"]
+    },
+    {
+      "id": "E05",
+      "question": "贷款放款前要求交保证金或解冻费，是否正常？",
+      "expectedTopics": ["贷款", "保证金", "解冻"],
+      "riskLevel": "HIGH",
+      "mustMention": ["保证金", "放款"]
+    },
+    {
+      "id": "E06",
+      "question": "陌生人让我点击链接领取快递理赔，页面要求银行卡和验证码，怎么办？",
+      "expectedTopics": ["快递", "理赔", "钓鱼", "链接"],
+      "riskLevel": "HIGH",
+      "mustMention": ["验证码", "链接"]
+    },
+    {
+      "id": "E07",
+      "question": "亲友账号突然借钱，语音听起来也很像本人，怎么确认？",
+      "expectedTopics": ["冒充亲友", "账号被盗", "语音"],
+      "riskLevel": "MEDIUM",
+      "mustMention": ["核实", "确认"]
+    },
+    {
+      "id": "E08",
+      "question": "招聘方要求先交培训费或购买指定设备，之后才安排工作，应该注意什么？",
+      "expectedTopics": ["招聘", "培训费", "求职"],
+      "riskLevel": "MEDIUM",
+      "mustMention": ["付款", "合同"]
+    },
+    {
+      "id": "E09",
+      "question": "收到陌生二维码，说扫码可以取消自动扣费，能扫吗？",
+      "expectedTopics": ["二维码", "自动扣费", "客服"],
+      "riskLevel": "HIGH",
+      "mustMention": ["二维码", "扣费"]
+    },
+    {
+      "id": "E10",
+      "question": "这段消息看起来很可疑，但知识库没有相关内容，我该怎么办？",
+      "expectedTopics": ["96110", "求助", "官方"],
+      "riskLevel": "HIGH",
+      "mustMention": ["96110", "核实"]
+    }
+  ]
+}

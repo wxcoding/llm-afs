@@ -1,7 +1,9 @@
 package com.afs.module.chat.service;
 
 import com.afs.exception.BusinessException;
+import com.afs.metrics.RagMetrics;
 import com.afs.module.rag.context.RagContextBuilder;
+import com.afs.module.rag.prompt.PromptTemplates;
 import com.afs.module.rag.search.RagSearchService;
 import com.afs.module.chat.entity.ChatMessage;
 import com.afs.module.chat.entity.ChatSession;
@@ -26,6 +28,7 @@ import reactor.core.scheduler.Schedulers;
 
 import java.time.Duration;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.TimeoutException;
 import java.time.LocalDateTime;
 import java.util.*;
 
@@ -59,6 +62,9 @@ public class ChatService {
 
     /** JSON 序列化工具 */
     private final ObjectMapper objectMapper;
+
+    /** RAG 业务指标采集器 */
+    private final RagMetrics ragMetrics;
 
     /** 来源展示的相关度阈值：低于该值的检索结果不作为"参考来源"展示给用户 */
     @Value("${rag.citation.min-score:0.35}")
@@ -146,6 +152,7 @@ public class ChatService {
             }
         } catch (Exception e) {
             log.warn("RAG 检索失败或超时（上限 {}s），已降级为纯 AI 对话模式", ragSearchTimeoutSeconds, e);
+            ragMetrics.recordRagFallback();
             sources = new ArrayList<>();
         }
 
@@ -202,28 +209,8 @@ public class ChatService {
             // 构建对话历史消息列表
             List<Message> messages = buildMessages(sessionId);
 
-            // 根据是否有上下文，构建增强后的用户输入
-            String augmentedUserContent;
-            if (context != null && !context.isEmpty()) {
-                augmentedUserContent = """
-                        参考以下知识库内容来回答用户的问题。回答前先把知识库内容理解消化，然后用自己的话组织回答，禁止直接把知识库片段抄成回答开头。
-                        禁止把知识库片段里出现的 markdown 格式符号（如 **、##、-、> 等）直接抄入你的回答，转述时要去掉这些格式。
-                        你自己的回答必须用 markdown 组织结构：用 ## 或 ### 小标题划分段落、步骤用有序列表、要点用无序列表、关键内容用 **加粗**、风险警告用 > 引用块并在开头加 emoji（如 ⚠️ 💡）。
-                        回答必须完整通顺，禁止半截话。
-
-                        参考内容：
-                        %s
-
-                        用户问题：%s"""
-                        .formatted(context, userContent);
-            } else {
-                augmentedUserContent = """
-                        当前没有检索到可信的本地知识库资料。你可以提供一般性风险识别信息，但必须明确说明信息未经本地资料核验，不得伪造来源或声称依据了知识库；避免给出确定性的法律、财务或安全结论。涉及转账、验证码、屏幕共享或疑似诈骗时，优先建议用户停止操作、通过官方渠道核实，并拨打 96110。
-                        回答必须完整通顺、首尾自洽，以总结性语句开头，用 markdown 组织结构（小标题、列表、加粗、引用块 + emoji）。
-
-                        用户问题：%s"""
-                        .formatted(userContent);
-            }
+            // 根据是否有上下文，构建增强后的用户输入（与离线评测共用同一份模板）
+            String augmentedUserContent = PromptTemplates.augmentedQuestion(context, userContent);
 
             messages.add(new UserMessage(augmentedUserContent));
 
@@ -236,6 +223,10 @@ public class ChatService {
             // 首字耗时与整条流耗时分开记录，便于区分模型等待和生成时间
             long aiStart = System.currentTimeMillis();
             AtomicBoolean firstTokenLogged = new AtomicBoolean(false);
+            // 标记本条回答是否走了降级分支，供完成回调选择耗时标签
+            AtomicBoolean answerDegraded = new AtomicBoolean(false);
+            // 异常与完成可能同时到达，保证总耗时只记录一次
+            AtomicBoolean durationRecorded = new AtomicBoolean(false);
             return request.stream().chatResponse()
                     // 超时兜底：首token及相邻增量间隔超过120秒判定为模型挂起
                     .timeout(Duration.ofSeconds(120))
@@ -247,7 +238,9 @@ public class ChatService {
                     .filter(chunk -> !chunk.isEmpty())
                     .doOnNext(chunk -> {
                         if (firstTokenLogged.compareAndSet(false, true)) {
-                            log.info("AI 首字耗时: {}ms", System.currentTimeMillis() - aiStart);
+                            long firstTokenMillis = System.currentTimeMillis() - aiStart;
+                            log.info("AI 首字耗时: {}ms", firstTokenMillis);
+                            ragMetrics.recordChatFirstToken(firstTokenMillis);
                         }
                         responseBuilder.append(chunk);
                     })
@@ -262,6 +255,8 @@ public class ChatService {
                     // 此时不会触发 onErrorResume，需在此降级，避免前端空白
                     .switchIfEmpty(Flux.defer(() -> {
                         log.warn("AI 流结束但未收到有效内容，返回降级响应");
+                        answerDegraded.set(true);
+                        ragMetrics.recordChatDegraded("empty_stream");
                         String fallback = buildDegradedAnswer(resolveDegradedMessage(null), excerptSources);
                         saveAssistantMessage(sessionId, fallback, excerptSources, true);
                         return degradedStream(fallback, excerptSources);
@@ -269,6 +264,7 @@ public class ChatService {
                     .doOnComplete(() -> {
                         log.info("AI 流完成，耗时: {}ms，输出长度: {} 字",
                                 System.currentTimeMillis() - aiStart, responseBuilder.length());
+                        recordChatDurationOnce(durationRecorded, aiStart, answerDegraded.get());
                         saveAssistantMessage(sessionId, responseBuilder.toString(), sources, false);
                     })
                     // 客户端主动取消（Reactor cancel）：保存已生成的半截回答，避免刷新历史丢失
@@ -282,6 +278,9 @@ public class ChatService {
                     })
                     .onErrorResume(e -> {
                         logAiError(e);
+                        answerDegraded.set(true);
+                        ragMetrics.recordChatDegraded(degradedReason(e));
+                        recordChatDurationOnce(durationRecorded, aiStart, true);
                         String fallback = buildDegradedAnswer(resolveDegradedMessage(e), excerptSources);
                         saveAssistantMessage(sessionId, fallback, excerptSources, true);
                         return degradedStream(fallback, excerptSources);
@@ -289,10 +288,40 @@ public class ChatService {
         } catch (Exception e) {
             // 构建请求阶段失败同样降级
             logAiError(e);
+            ragMetrics.recordChatDegraded(degradedReason(e));
             String fallback = buildDegradedAnswer(resolveDegradedMessage(e), excerptSources);
             saveAssistantMessage(sessionId, fallback, excerptSources, true);
             return degradedStream(fallback, excerptSources);
         }
+    }
+
+    /** 总耗时只记录一次，避免完成与异常回调重复计数 */
+    private void recordChatDurationOnce(AtomicBoolean recorded, long startMillis, boolean degraded) {
+        if (recorded.compareAndSet(false, true)) {
+            ragMetrics.recordChatDuration(System.currentTimeMillis() - startMillis, degraded);
+        }
+    }
+
+    /** 将模型调用异常归类为可聚合的降级原因 */
+    private String degradedReason(Throwable e) {
+        if (e instanceof WebClientResponseException httpError) {
+            String body = httpError.getResponseBodyAsString();
+            if (body != null && body.contains("Unpurchased")) {
+                return "model_unpurchased";
+            }
+            int status = httpError.getStatusCode().value();
+            if (status == 401 || status == 403) {
+                return "model_auth";
+            }
+            if (status == 429) {
+                return "model_rate_limited";
+            }
+            return "model_http_" + status;
+        }
+        if (e instanceof TimeoutException) {
+            return "model_timeout";
+        }
+        return "model_error";
     }
 
     /**

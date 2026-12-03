@@ -23,3 +23,17 @@
 - **回归门槛**：高风险样例的危险建议数必须为 0；引用支持率目标不低于 95%；Top-5 主题召回率目标不低于 90%。每次调整切分、检索、重排或提示词后重新评估并记录版本。
 
 这些阈值是项目的初始回归目标，不代表模型或系统已通过评估；上线前应基于维护者审核过的知识库和真实脱敏问题复测。
+
+## 自动化评测
+
+评测集同时以机器可读形式维护在 `afs-server/src/main/resources/eval/rag-eval-set.json`，与本表口径一致。系统提供两条执行路径：
+
+| 方式 | 触发 | 说明 |
+|------|------|------|
+| 手动 | `POST /api/eval/rag/run?includeAnswer=true` | 管理员 Bearer Token；返回 `runId`，用 `GET /api/eval/rag/{runId}` 轮询 |
+| 定时 | `EVAL_SCHEDULE_ENABLED=true` | 按 `EVAL_SCHEDULE_CRON`（默认每天 03:00）自动执行，`EVAL_SCHEDULE_INCLUDE_ANSWER` 控制是否跑回答阶段 |
+
+- 报告写入 `target/eval-reports/<runId>.json|.md`，包含逐题召回主题、引用支持率、关键要素命中与危险建议。
+- 评测完成后自动刷新 Prometheus Gauge：`afs_eval_recall_at_k`、`afs_eval_dangerous_total`、`afs_eval_must_mention_rate`、`afs_eval_citation_support_rate`、`afs_eval_last_run_timestamp`，Grafana 面板直接读取。
+- 阈值与上表对应：`EVAL_THRESHOLD_RECALL_AT_K`（默认 0.9）和 `EVAL_THRESHOLD_DANGEROUS_TOTAL`（默认 0）。阈值只触发告警日志，不作为服务熔断条件。
+- 不执行回答阶段（`includeAnswer=false`）时只评测检索，不消耗模型额度，适合频繁回归。
