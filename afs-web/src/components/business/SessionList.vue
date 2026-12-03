@@ -170,7 +170,7 @@ const handleUserCommand = async (command) => {
 <style scoped>
 .chat-sidebar {
   width: 240px;
-  border-right: 1px solid #e4e7ed;
+  border-right: 1px solid var(--brand-border-color-lighter);
   display: flex;
   flex-direction: column;
   background: #ffffff;
@@ -207,8 +207,13 @@ const handleUserCommand = async (command) => {
 
 .group-label {
   font-size: 12px;
-  color: #909399;
+  font-weight: 500;
+  color: var(--brand-text-sub);
   padding: 8px 12px 4px;
+}
+
+.group-label:not(:first-child) {
+  margin-top: 8px;
 }
 
 .session-item {
@@ -225,16 +230,16 @@ const handleUserCommand = async (command) => {
 }
 
 .session-item:hover {
-  background-color: #f5f7fa;
+  background-color: var(--brand-bg-hover);
 }
 
 .session-item.active {
-  background-color: #ecf5ff;
-  color: #409eff;
+  background-color: var(--el-color-primary-light-9);
+  color: var(--brand-primary);
 }
 
 .session-item.active .session-title {
-  color: #409eff;
+  color: var(--brand-primary);
   font-weight: 500;
 }
 

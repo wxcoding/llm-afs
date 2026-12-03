@@ -24,13 +24,19 @@
           </el-icon>
         </div>
         <div v-show="msg.showSources" class="sources-list">
-          <div v-for="(src, si) in msg.sources" :key="si" class="source-item">
-            <el-tag :type="src.type === 'knowledge' ? 'success' : 'warning'" size="small">
-              {{ src.type === 'knowledge' ? '知识库' : '案例库' }}
-            </el-tag>
-            <span class="source-title">{{ src.title || '无标题' }}</span>
-            <span v-if="src.score >= 0" class="source-score">{{ (src.score * 100).toFixed(1) }}%</span>
-            <span v-else class="source-score">—</span>
+          <div v-for="(src, si) in msg.sources" :key="si" class="source-card">
+            <div class="source-card-top">
+              <span :class="['source-badge', src.type === 'knowledge' ? 'is-knowledge' : 'is-case']">
+                {{ src.type === 'knowledge' ? '知识库' : '案例库' }}
+              </span>
+              <span v-if="src.category" class="source-category">{{ src.category }}</span>
+              <span class="source-score">{{ scoreText(src.score) }}</span>
+            </div>
+            <div class="source-card-title">{{ src.title || '无标题' }}</div>
+            <p v-if="src.content" class="source-card-snippet">{{ snippet(src.content) }}</p>
+            <div class="score-track">
+              <i class="score-fill" :style="{ width: scorePercent(src.score) }"></i>
+            </div>
           </div>
         </div>
       </div>
@@ -111,6 +117,21 @@ md.core.ruler.after('inline', 'blockquote-classify', (state) => {
 
 const renderedContent = computed(() => md.render(props.msg.content || ''))
 
+// ---- 来源卡片 ----
+const scoreValue = (score) => (typeof score === 'number' && score >= 0 ? Math.min(score, 1) : null)
+const scoreText = (score) => {
+  const value = scoreValue(score)
+  return value === null ? '—' : `${(value * 100).toFixed(1)}%`
+}
+const scorePercent = (score) => {
+  const value = scoreValue(score)
+  return `${value === null ? 0 : Math.round(value * 100)}%`
+}
+const snippet = (text) => {
+  const plain = String(text || '').replace(/\s+/g, ' ').trim()
+  return plain.length > 90 ? `${plain.slice(0, 90)}…` : plain
+}
+
 // 时间展示规则：今天只显示时分，昨天加"昨天"，更早显示月日；跨年再补年份
 const pad = (n) => String(n).padStart(2, '0')
 const isSameDay = (a, b) =>
@@ -154,8 +175,8 @@ const formattedTime = computed(() => formatTime(props.msg.createTime))
 }
 
 .message.assistant .message-avatar {
-  background: #ecf5ff;
-  color: #409eff;
+  background: var(--el-color-primary-light-9);
+  color: var(--brand-primary);
 }
 
 .message.user .message-avatar {
@@ -228,8 +249,8 @@ const formattedTime = computed(() => formatTime(props.msg.createTime))
 
 /* 用户消息：品牌蓝气泡右对齐 */
 .message.user .message-content {
-  background: #409eff;
-  border-radius: 16px;
+  background: var(--brand-primary);
+  border-radius: 14px;
   padding: 10px 16px;
   max-width: 70%;
 }
@@ -243,9 +264,9 @@ const formattedTime = computed(() => formatTime(props.msg.createTime))
 }
 
 .markdown-body {
-  font-size: 14px;
-  line-height: 1.7;
-  color: #303133;
+  font-size: 15px;
+  line-height: 1.75;
+  color: var(--brand-text-main);
   font-weight: 400;
   word-break: break-word;
 }
@@ -263,8 +284,8 @@ const formattedTime = computed(() => formatTime(props.msg.createTime))
 .markdown-body :deep(h3),
 .markdown-body :deep(h4) {
   padding-left: 10px;
-  border-left: 3px solid #409eff;
-  color: #303133;
+  border-left: 3px solid var(--brand-primary);
+  color: var(--brand-text-main);
 }
 .markdown-body :deep(h1) { font-size: 20px; }
 .markdown-body :deep(h2) { font-size: 17px; }
@@ -314,10 +335,10 @@ const formattedTime = computed(() => formatTime(props.msg.createTime))
 .markdown-body :deep(blockquote) {
   margin: 10px 0 12px;
   padding: 10px 14px;
-  border-left: 3px solid #409eff;
-  border-radius: 4px;
-  color: #606266;
-  line-height: 1.7;
+  border-left: 3px solid var(--brand-primary);
+  border-radius: var(--brand-radius-sm);
+  color: var(--brand-text-regular);
+  line-height: 1.75;
 }
 .markdown-body :deep(blockquote.blockquote-warn) {
   border-left-color: #f56c6c;
@@ -422,29 +443,102 @@ const formattedTime = computed(() => formatTime(props.msg.createTime))
 }
 
 .sources-list {
-  margin-top: 8px;
-  padding-left: 8px;
+  margin-top: 10px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 8px;
 }
 
-.source-item {
+.source-card {
+  padding: 10px 12px;
+  border: 1px solid var(--brand-border-color-lighter);
+  border-radius: var(--brand-radius);
+  background: var(--brand-bg-card);
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.source-card:hover {
+  border-color: var(--brand-primary-light);
+  box-shadow: var(--brand-shadow);
+}
+
+.source-card-top {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin-bottom: 4px;
-  font-size: 12px;
+  gap: 6px;
 }
 
-.source-title {
+.source-badge {
+  padding: 1px 6px;
+  font-size: 11px;
+  line-height: 16px;
+  border-radius: 4px;
+  flex-shrink: 0;
+}
+
+.source-badge.is-knowledge {
+  color: #4a7a2f;
+  background: #f0f9eb;
+}
+
+.source-badge.is-case {
+  color: #b88230;
+  background: #fdf6ec;
+}
+
+.source-category {
   flex: 1;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: #606266;
+  font-size: 11px;
+  color: var(--brand-text-sub);
 }
 
 .source-score {
+  margin-left: auto;
   font-size: 11px;
-  color: #909399;
+  color: var(--brand-text-sub);
+  font-variant-numeric: tabular-nums;
+}
+
+.source-card-title {
+  margin-top: 6px;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.5;
+  color: var(--brand-text-main);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.source-card-snippet {
+  margin: 4px 0 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--brand-text-sub);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.score-track {
+  height: 3px;
+  margin-top: 8px;
+  border-radius: 999px;
+  background: var(--brand-bg-hover);
+  overflow: hidden;
+}
+
+.score-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--brand-primary-light);
 }
 
 .message-no-evidence {

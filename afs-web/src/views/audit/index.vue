@@ -1,5 +1,10 @@
 <template>
   <div v-loading="loading" class="audit-page">
+    <PageHeader
+      title="知识审核"
+      description="处理用户提交的知识与案例，通过后进入知识库"
+    />
+
     <el-tabs v-model="activeTab" class="audit-tabs">
       <!-- 知识审核 -->
       <el-tab-pane label="知识审核" name="knowledge">
@@ -67,6 +72,7 @@
 
 <script setup>
 import { ref, onMounted } from 'vue'
+import PageHeader from '@/components/common/PageHeader.vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { getPendingAudits, approveAudit as approveKnowledge, rejectAudit as rejectKnowledge } from '@/api/knowledge'
 import { getPendingCaseAudits, approveCaseAudit, rejectCaseAudit } from '@/api/cases'

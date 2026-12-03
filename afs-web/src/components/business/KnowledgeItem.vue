@@ -13,8 +13,8 @@
         </el-tag>
       </div>
       <div class="knowledge-item-right">
-        <el-button type="primary" link size="small" :icon="Edit" @click.stop="$emit('edit', item)">编辑</el-button>
-        <el-button v-if="isAdmin" type="danger" link size="small" :icon="Delete" @click.stop="$emit('delete', item.id)">删除</el-button>
+        <el-button class="item-action" type="primary" link size="small" :icon="Edit" @click.stop="$emit('edit', item)">编辑</el-button>
+        <el-button v-if="isAdmin" class="item-action" type="danger" link size="small" :icon="Delete" @click.stop="$emit('delete', item.id)">删除</el-button>
         <el-icon class="expand-icon">
           <ArrowUp v-if="expanded" />
           <ArrowDown v-else />
@@ -106,12 +106,12 @@ const vectorStatusPresentation = computed(() =>
   align-items: center;
   padding: 12px 16px;
   cursor: pointer;
-  background: #fafafa;
+  background: var(--brand-bg-card);
   transition: background 0.2s ease;
 }
 
 .knowledge-item-header:hover {
-  background: #f0f7ff;
+  background: var(--brand-bg-hover);
 }
 
 .knowledge-item-left {
@@ -124,9 +124,9 @@ const vectorStatusPresentation = computed(() =>
 
 .knowledge-item-title {
   margin: 0;
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 500;
-  color: #303133;
+  color: var(--brand-text-main);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -139,6 +139,23 @@ const vectorStatusPresentation = computed(() =>
   flex-shrink: 0;
 }
 
+/* 编辑/删除默认隐藏，hover 或展开时才出现，减少列表噪音 */
+.item-action {
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
+
+.knowledge-item:hover .item-action,
+.knowledge-item.expanded .item-action {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .item-action {
+    opacity: 1;
+  }
+}
+
 .expand-icon {
   font-size: 14px;
   color: #909399;
@@ -149,16 +166,16 @@ const vectorStatusPresentation = computed(() =>
 .knowledge-item-summary {
   padding: 10px 16px;
   font-size: 13px;
-  color: #606266;
-  line-height: 1.6;
+  color: var(--brand-text-regular);
+  line-height: 1.7;
   background: white;
-  border-top: 1px solid #f0f0f0;
+  border-top: 1px solid var(--brand-border-color-lighter);
 }
 
 .knowledge-item-content {
   padding: 16px;
   background: white;
-  border-top: 1px solid #f0f0f0;
+  border-top: 1px solid var(--brand-border-color-lighter);
 }
 
 .knowledge-item-content pre {

@@ -17,10 +17,11 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
-  background: #fff;
+  background: var(--brand-bg-card);
   padding: 12px 16px;
-  border-radius: 4px;
-  box-shadow: 0 1px 4px rgba(0, 21, 41, 0.08);
+  border: 1px solid var(--brand-border-color-lighter);
+  border-radius: var(--brand-radius);
+  box-shadow: var(--brand-shadow);
   margin-bottom: 16px;
   flex-wrap: wrap;
   gap: 12px;

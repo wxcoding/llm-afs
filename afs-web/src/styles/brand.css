@@ -24,15 +24,21 @@ html, body {
   --brand-danger: #f56c6c;
   --brand-info: #909399;
 
-  /* 圆角（小圆角，若依风格） */
-  --brand-radius-lg: 6px;
-  --brand-radius: 4px;
-  --brand-radius-sm: 2px;
+  /* 圆角：卡片 8 / 大容器 12 / 控件 6 */
+  --brand-radius-lg: 12px;
+  --brand-radius: 8px;
+  --brand-radius-sm: 6px;
 
-  /* 阴影（平实） */
-  --brand-shadow: 0 1px 4px rgba(0, 21, 41, 0.08);
-  --brand-shadow-hover: 0 2px 12px rgba(0, 0, 0, 0.1);
-  --brand-shadow-glow: 0 2px 8px rgba(64, 158, 255, 0.25);
+  /* 阴影（极淡大扩散，替代硬边框） */
+  --brand-shadow: 0 1px 2px rgba(16, 24, 40, 0.04);
+  --brand-shadow-hover: 0 6px 20px rgba(16, 24, 40, 0.1);
+  --brand-shadow-glow: 0 6px 20px rgba(64, 158, 255, 0.18);
+
+  /* 外壳（侧栏/顶栏），与首页 hero 同源 */
+  --brand-sidebar-bg: #1f2d3d;
+  --brand-sidebar-bg-deep: #18232f;
+  --brand-sidebar-text: #bfcbd9;
+  --brand-sidebar-hover: #26374a;
 
   /* 文字 */
   --brand-text-main: #303133;
@@ -60,8 +66,8 @@ html, body {
   --el-color-primary-light-8: #d9ecff;
   --el-color-primary-light-9: #ecf5ff;
   --el-color-primary-dark-2: #337ecc;
-  --el-border-radius-base: 4px;
-  --el-border-radius-small: 2px;
+  --el-border-radius-base: 6px;
+  --el-border-radius-small: 4px;
 }
 
 /* ---- 页面统一头部（替代原渐变 Hero，若依简洁卡片式） ---- */

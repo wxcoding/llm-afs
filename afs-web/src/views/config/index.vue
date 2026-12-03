@@ -1,5 +1,10 @@
 <template>
   <div v-loading="loading" class="config-page">
+    <PageHeader
+      title="模型配置"
+      description="配置对话提示词与检索模型参数"
+    />
+
     <el-card shadow="never">
       <el-tabs v-model="activeTab">
         <el-tab-pane label="提示词配置" name="prompt">
@@ -39,6 +44,7 @@
 
 <script setup>
 import { ref, onMounted } from 'vue'
+import PageHeader from '@/components/common/PageHeader.vue'
 import { ElMessage } from 'element-plus'
 import { getConfigsByType, updateConfig } from '@/api/config'
 const activeTab = ref('prompt')

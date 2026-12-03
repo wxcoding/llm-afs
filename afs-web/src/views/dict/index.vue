@@ -1,5 +1,10 @@
 <template>
   <div class="dict-container">
+    <PageHeader
+      title="数据字典"
+      description="维护系统枚举值，供各业务页面统一引用"
+    />
+
     <el-card class="dict-card" shadow="never">
       <el-row :gutter="20">
         <el-col :span="5">
@@ -126,6 +131,7 @@
 <script setup>
 import request from '@/utils/request'
 import { ref, onMounted } from 'vue'
+import PageHeader from '@/components/common/PageHeader.vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus, Refresh, Edit, Delete } from '@element-plus/icons-vue'
 

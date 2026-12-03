@@ -195,10 +195,10 @@ const logout = async () => {
 
 /* ========== 侧栏 ========== */
 .sidebar {
-  background: #304156;
+  background: var(--brand-sidebar-bg);
   border-right: none;
   padding: 0;
-  box-shadow: 2px 0 6px rgba(0, 21, 41, 0.35);
+  box-shadow: 2px 0 6px rgba(0, 21, 41, 0.22);
   transition: width 0.28s;
   overflow: hidden;
   display: flex;
@@ -211,7 +211,7 @@ const logout = async () => {
   align-items: center;
   justify-content: center;
   gap: 10px;
-  background: #2b2f3a;
+  background: var(--brand-sidebar-bg-deep);
   cursor: pointer;
   overflow: hidden;
   flex-shrink: 0;
@@ -235,7 +235,7 @@ const logout = async () => {
   border: none;
   flex: 1;
   padding: 0;
-  background: #304156 !important;
+  background: var(--brand-sidebar-bg) !important;
 }
 
 /* 一级菜单项（无子菜单） */
@@ -246,14 +246,14 @@ const logout = async () => {
   border: none;
   height: 50px;
   line-height: 50px;
-  color: #bfcbd9;
+  color: var(--brand-sidebar-text);
   font-weight: 400;
-  background: #304156;
+  background: var(--brand-sidebar-bg);
 }
 
 .side-menu > .el-menu-item:hover {
   color: #fff;
-  background: #263445;
+  background: var(--brand-sidebar-hover);
 }
 
 /* 子菜单标题 */
@@ -264,14 +264,14 @@ const logout = async () => {
   border: none;
   height: 50px;
   line-height: 50px;
-  color: #bfcbd9;
+  color: var(--brand-sidebar-text);
   font-weight: 400;
-  background: #304156;
+  background: var(--brand-sidebar-bg);
 }
 
 .side-menu .el-sub-menu__title:hover {
   color: #fff;
-  background: #263445;
+  background: var(--brand-sidebar-hover);
 }
 
 /* 子菜单项 */
@@ -283,8 +283,8 @@ const logout = async () => {
   border: none;
   height: 45px;
   line-height: 45px;
-  color: #bfcbd9;
-  background: #1f2d3d !important;
+  color: var(--brand-sidebar-text);
+  background: var(--brand-sidebar-bg-deep) !important;
   font-size: 14px;
   font-weight: 400;
   min-width: 0;
@@ -292,22 +292,22 @@ const logout = async () => {
 
 .side-menu .el-sub-menu .el-menu-item:hover {
   color: #fff;
-  background: #1f2d3d !important;
+  background: var(--brand-sidebar-hover) !important;
 }
 
-/* 激活状态 */
+/* 激活状态：左侧高亮条 + 半透明底，替代整块实心蓝 */
 .side-menu .el-menu-item.is-active {
   color: #fff;
-  background: var(--brand-primary) !important;
+  background: rgba(64, 158, 255, 0.14) !important;
   font-weight: 500;
-  border-right: 3px solid rgba(255, 255, 255, 0.75);
+  box-shadow: inset 3px 0 0 var(--brand-primary);
 }
 
 .side-menu .el-sub-menu .el-menu-item.is-active {
   color: #fff;
-  background: var(--brand-primary) !important;
+  background: rgba(64, 158, 255, 0.14) !important;
   font-weight: 500;
-  border-right: 3px solid rgba(255, 255, 255, 0.75);
+  box-shadow: inset 3px 0 0 var(--brand-primary);
 }
 
 /* 图标样式 */
@@ -329,7 +329,7 @@ const logout = async () => {
 /* 子菜单容器 */
 .side-menu .el-sub-menu,
 .side-menu .el-menu--inline {
-  background: #1f2d3d !important;
+  background: var(--brand-sidebar-bg-deep) !important;
 }
 
 /* 折叠时菜单不显示 border-right */
@@ -340,9 +340,9 @@ const logout = async () => {
 /* ========== Header ========== */
 .header {
   background: #ffffff;
-  box-shadow: 0 1px 4px rgba(0, 21, 41, 0.08);
+  box-shadow: 0 1px 0 var(--brand-border-color-lighter);
   padding: 0 16px;
-  border-bottom: 1px solid #e6e6e6;
+  border-bottom: none;
   display: flex;
   align-items: center;
   justify-content: space-between;

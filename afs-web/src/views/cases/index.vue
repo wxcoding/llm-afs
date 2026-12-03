@@ -1,5 +1,10 @@
 <template>
   <div v-loading="loading" class="cases-page">
+    <PageHeader
+      title="案例分析"
+      description="收录真实诈骗案例，支持关键词与语义检索"
+    />
+
     <FilterBar>
       <template #left>
         <el-radio-group v-model="searchMode" size="default" @change="handleSearchModeChange">
@@ -57,17 +62,16 @@
           class="case-card"
           @click="showDetail(c)"
         >
+          <span class="type-bar" :style="{ background: typeColor(c.type) }"></span>
           <div class="card-top">
-            <div class="type-tag-group">
-              <el-tag
-                :color="typeMeta[c.type]?.color || '#f56c6c'"
-                effect="dark"
-                size="small"
-                class="type-tag"
-              >
-                <el-icon v-if="typeMeta[c.type]?.icon"><component :is="typeMeta[c.type].icon" /></el-icon>
-                {{ c.type }}
-              </el-tag>
+            <span
+              class="type-chip"
+              :style="{ color: typeColor(c.type), background: typeColor(c.type) + '14' }"
+            >
+              <el-icon v-if="typeMeta[c.type]?.icon"><component :is="typeMeta[c.type].icon" /></el-icon>
+              {{ c.type }}
+            </span>
+            <div class="card-top-right">
               <el-tag
                 v-if="isAdmin && c.status && c.status !== 'ACTIVE'"
                 :type="caseStatusPresentation(c.status).tagType"
@@ -76,26 +80,30 @@
               >
                 {{ caseStatusPresentation(c.status).text }}
               </el-tag>
-              <el-tag
-                v-if="isAdmin && c.vectorStatus"
-                :type="getVectorStatusPresentation(c.vectorStatus).tagType"
-                size="small"
-                effect="plain"
-                class="vector-tag"
-              >
-                {{ getVectorStatusPresentation(c.vectorStatus).text }}
-              </el-tag>
+              <span v-if="isAdmin" class="card-actions" @click.stop>
+                <el-button link type="primary" size="small" :icon="Edit" @click="showEditDialog(c)" />
+                <el-button link type="danger" size="small" :icon="Delete" @click="handleDelete(c.id)" />
+              </span>
             </div>
-            <span v-if="isAdmin" class="card-actions" @click.stop>
-              <el-button link type="primary" size="small" :icon="Edit" @click="showEditDialog(c)">编辑</el-button>
-              <el-button link type="danger" size="small" :icon="Delete" @click="handleDelete(c.id)">删除</el-button>
-            </span>
           </div>
           <h3 class="card-title">{{ c.title }}</h3>
           <p class="card-content">{{ c.content }}</p>
           <div v-if="c.tips" class="card-tip">
-            <span class="tip-label"><el-icon><InfoFilled /></el-icon>提示：</span>
+            <el-icon class="tip-icon"><WarningFilled /></el-icon>
             <span class="tip-text">{{ c.tips }}</span>
+          </div>
+          <div class="card-meta">
+            <span v-if="c.createTime" class="meta-item">
+              <el-icon><Clock /></el-icon>
+              {{ formatDate(c.createTime) }}
+            </span>
+            <span v-if="isAdmin && c.vectorStatus" class="meta-item">
+              <i
+                class="meta-dot"
+                :style="{ background: vectorDotColor(c.vectorStatus) }"
+              ></i>
+              {{ getVectorStatusPresentation(c.vectorStatus).text }}
+            </span>
           </div>
         </el-card>
       </template>
@@ -115,21 +123,31 @@
     <el-dialog v-model="detailVisible" width="640px">
       <template #header>
         <div v-if="currentCase" class="detail-head">
-          <el-tag
-            :color="typeMeta[currentCase.type]?.color || '#f56c6c'"
-            effect="dark"
-            size="small"
+          <span
+            class="detail-type-chip"
+            :style="{ color: typeColor(currentCase.type), background: typeColor(currentCase.type) + '14' }"
           >
             <el-icon v-if="typeMeta[currentCase.type]?.icon"><component :is="typeMeta[currentCase.type].icon" /></el-icon>
             {{ currentCase.type }}
-          </el-tag>
+          </span>
           <h3>{{ currentCase.title }}</h3>
         </div>
       </template>
       <div v-if="currentCase" class="case-detail">
+        <section v-if="riskHits.length" class="risk-panel">
+          <div class="risk-head">
+            <el-icon><WarningFilled /></el-icon>
+            话术拆解 · 命中 {{ riskHits.length }} 类可疑点
+          </div>
+          <div class="risk-tags">
+            <span v-for="hit in riskHits" :key="hit" class="risk-tag">{{ hit }}</span>
+          </div>
+        </section>
         <section class="detail-section">
           <h4>案例经过</h4>
-          <p class="detail-text">{{ currentCase.content }}</p>
+          <!-- 正文已转义，仅注入受控的 mark 高亮标签 -->
+          <!-- eslint-disable-next-line vue/no-v-html -->
+          <p class="detail-text" v-html="detailContentHtml"></p>
         </section>
         <section class="detail-section tips-box">
           <h4>防范提示</h4>
@@ -167,12 +185,13 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Plus, Phone, Connection, ChatDotRound, TrendCharts, InfoFilled, Edit, Delete } from '@element-plus/icons-vue'
+import { Plus, Phone, Connection, ChatDotRound, TrendCharts, WarningFilled, Clock, Edit, Delete } from '@element-plus/icons-vue'
 import { storeToRefs } from 'pinia'
 import { getAllCases, getCasesByType, addCase, updateCase, deleteCase, getVectorStatusStats } from '@/api/cases'
 import { semanticSearch } from '@/api/knowledge'
 import { useUserStore } from '@/stores/user'
 import FilterBar from '@/components/common/FilterBar.vue'
+import PageHeader from '@/components/common/PageHeader.vue'
 import SemanticResultList from '@/components/business/SemanticResultList.vue'
 import { getVectorStatusPresentation } from '@/utils/vectorStatus'
 
@@ -196,6 +215,63 @@ const caseStatusPresentation = status => {
   }
   return map[status] || { text: status, tagType: 'info' }
 }
+
+const typeColor = type => typeMeta[type]?.color || '#909399'
+
+// 向量化状态在卡片底部用色点表示，弱化标签噪音
+const vectorDotColor = status => {
+  const map = { SUCCESS: '#67c23a', PROCESSING: '#e6a23c', FAILED: '#f56c6c', PENDING: '#909399' }
+  return map[status] || '#909399'
+}
+
+const formatDate = time => {
+  if (!time) return ''
+  const d = new Date(time)
+  if (Number.isNaN(d.getTime())) return ''
+  const pad = n => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+}
+
+// ---------------- 话术拆解：标记正文中的高频诈骗话术 ----------------
+const RISK_RULES = [
+  { keys: ['安全账户', '安全账号'], label: '要求转入「安全账户」' },
+  { keys: ['验证码'], label: '索要验证码' },
+  { keys: ['保证金', '手续费', '解冻费'], label: '要求先交费用' },
+  { keys: ['刷单', '返利', '垫付'], label: '刷单返利诱导' },
+  { keys: ['不明链接', '点击链接'], label: '诱导点击链接' },
+  { keys: ['下载APP', '下载App', '安装APP'], label: '诱导下载应用' },
+  { keys: ['不要告诉', '别告诉', '保密'], label: '要求对家人保密' },
+  { keys: ['公检法', '检察院', '法院'], label: '冒充公检法' },
+  { keys: ['转账', '汇款'], label: '涉及转账汇款' },
+  { keys: ['内幕', '稳赚', '导师'], label: '投资理财诱导' }
+]
+
+const RISK_KEYS = RISK_RULES.flatMap(r => r.keys).sort((a, b) => b.length - a.length)
+
+const RISK_PATTERN = new RegExp(
+  RISK_KEYS.map(k => k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'),
+  'g'
+)
+
+const escapeHtml = text =>
+  String(text || '').replace(/[&<>"']/g, c => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;'
+  }[c]))
+
+// 先转义再高亮，避免案例正文中的 HTML 被当作标签渲染
+const highlightRisk = text =>
+  escapeHtml(text).replace(RISK_PATTERN, match => `<mark class="risk-mark">${match}</mark>`)
+
+const detailContentHtml = computed(() => highlightRisk(currentCase.value?.content))
+
+const riskHits = computed(() => {
+  const text = currentCase.value?.content || ''
+  return RISK_RULES.filter(rule => rule.keys.some(key => text.includes(key))).map(rule => rule.label)
+})
 
 const cases = ref([])
 const loading = ref(false)
@@ -400,9 +476,10 @@ onMounted(() => {
   gap: 16px;
   padding: 10px 16px;
   margin-bottom: 12px;
-  background: #fff;
-  border-radius: 4px;
-  box-shadow: 0 1px 4px rgba(0, 21, 41, 0.08);
+  background: var(--brand-bg-card);
+  border: 1px solid var(--brand-border-color-lighter);
+  border-radius: var(--brand-radius);
+  box-shadow: var(--brand-shadow);
 }
 
 .stat-item {
@@ -427,10 +504,27 @@ onMounted(() => {
 }
 
 .case-card {
+  position: relative;
+  overflow: hidden;
   cursor: pointer;
   display: flex;
   flex-direction: column;
-  transition: box-shadow 0.2s;
+  transition: box-shadow 0.2s ease, transform 0.2s ease, border-color 0.2s ease;
+}
+
+.case-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--brand-primary-light) !important;
+  box-shadow: var(--brand-shadow-hover) !important;
+}
+
+/* 顶部类型色条：把类型信息放到卡片边缘，替代满色标签 */
+.type-bar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
 }
 
 .empty-card {
@@ -441,42 +535,53 @@ onMounted(() => {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 8px;
   margin-bottom: 12px;
 }
 
-.card-top .type-tag-group {
+.card-top-right {
   display: flex;
   align-items: center;
   gap: 6px;
-  flex-wrap: wrap;
 }
 
-.type-tag {
-  border: none;
-}
-
-.vector-tag {
-  flex-shrink: 0;
+/* 类型徽章：浅底彩字 */
+.type-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: var(--brand-radius-sm);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 18px;
+  white-space: nowrap;
 }
 
 .card-actions {
   display: flex;
-  gap: 4px;
+  gap: 2px;
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
+
+.case-card:hover .card-actions {
+  opacity: 1;
 }
 
 .card-title {
   margin: 0 0 8px;
   font-size: 15px;
   font-weight: 600;
-  color: #303133;
+  color: var(--brand-text-main);
   line-height: 1.4;
 }
 
 .card-content {
   margin: 0 0 12px;
-  color: #909399;
+  color: var(--brand-text-sub);
   font-size: 13px;
-  line-height: 1.6;
+  line-height: 1.7;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
@@ -484,18 +589,20 @@ onMounted(() => {
   flex: 1;
 }
 
+/* 防范提示：弱化成一行，不再用灰色块 */
 .card-tip {
-  background: #f4f4f5;
-  border-radius: 4px;
-  padding: 8px 10px;
-  font-size: 12px;
-  color: #606266;
   display: flex;
-  gap: 4px;
+  gap: 6px;
+  margin-bottom: 12px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--brand-text-regular);
 }
 
-.tip-label {
+.tip-icon {
   flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--brand-warning);
 }
 
 .tip-text {
@@ -505,7 +612,40 @@ onMounted(() => {
   overflow: hidden;
 }
 
+/* 卡片元信息 */
+.card-meta {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--brand-border-color-lighter);
+  font-size: 12px;
+  color: var(--brand-text-sub);
+}
+
+.meta-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.meta-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+
 /* 详情弹窗 */
+.detail-type-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: var(--brand-radius-sm);
+  font-size: 12px;
+  font-weight: 500;
+}
+
 .detail-head h3 {
   margin: 8px 0 0;
   font-size: 18px;
@@ -514,6 +654,48 @@ onMounted(() => {
 
 .detail-section {
   margin-bottom: 16px;
+}
+
+/* 话术拆解：命中可疑话术的汇总与正文标记 */
+.risk-panel {
+  margin-bottom: 18px;
+  padding: 12px 14px;
+  border: 1px solid #fde2e2;
+  background: #fef7f7;
+  border-radius: var(--brand-radius);
+}
+
+.risk-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--brand-danger);
+}
+
+.risk-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.risk-tag {
+  padding: 2px 8px;
+  font-size: 12px;
+  line-height: 18px;
+  color: #c45656;
+  background: #fdecec;
+  border-radius: 4px;
+}
+
+.detail-text :deep(.risk-mark) {
+  padding: 0 2px;
+  color: #c45656;
+  background: #ffecec;
+  border-bottom: 1px dashed #f56c6c;
+  border-radius: 2px;
 }
 
 .detail-section h4 {

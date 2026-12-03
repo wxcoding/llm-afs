@@ -60,35 +60,37 @@ const handleStop = () => {
 
 <style scoped>
 .chat-input {
-  padding: 12px 24px 20px;
-  background: #ffffff;
+  padding: 14px 24px 22px;
+  background: var(--brand-bg-card);
+  border-top: 1px solid var(--brand-border-color-lighter);
 }
 
 .input-card {
   max-width: 800px;
   margin: 0 auto;
-  border: 1px solid #dcdfe6;
-  border-radius: 16px;
-  background: #ffffff;
+  border: 1px solid var(--brand-border-color);
+  border-radius: var(--brand-radius-lg);
+  background: var(--brand-bg-card);
   transition: border-color 0.2s, box-shadow 0.2s;
 }
 
 .input-card:focus-within {
-  border-color: #409eff;
+  border-color: var(--brand-primary);
   box-shadow: 0 0 0 3px rgba(64, 158, 255, 0.12);
 }
 
 .input-card.is-disabled {
-  background: #fafafa;
+  background: var(--brand-bg-hover);
 }
 
 .input-card :deep(.el-textarea__inner) {
   border: none;
   box-shadow: none;
   padding: 14px 16px 4px;
-  font-size: 14px;
-  line-height: 1.6;
+  font-size: 15px;
+  line-height: 1.7;
   background: transparent;
+  color: var(--brand-text-main);
 }
 
 .input-bar {
@@ -100,15 +102,15 @@ const handleStop = () => {
 
 .input-tip {
   font-size: 12px;
-  color: #c0c4cc;
+  color: var(--brand-text-placeholder);
 }
 
 .send-btn {
-  width: 32px;
-  height: 32px;
+  width: 36px;
+  height: 36px;
   border: none;
-  border-radius: 50%;
-  background: #409eff;
+  border-radius: var(--brand-radius-sm);
+  background: var(--brand-primary);
   color: #ffffff;
   display: flex;
   align-items: center;
@@ -118,15 +120,15 @@ const handleStop = () => {
 }
 
 .send-btn:hover:not(:disabled) {
-  background: #66b1ff;
+  background: var(--brand-primary-dark);
 }
 
 .stop-btn {
-  width: 32px;
-  height: 32px;
+  width: 36px;
+  height: 36px;
   border: none;
-  border-radius: 50%;
-  background: #f56c6c;
+  border-radius: var(--brand-radius-sm);
+  background: var(--brand-danger);
   color: #ffffff;
   display: flex;
   align-items: center;
@@ -140,8 +142,8 @@ const handleStop = () => {
 }
 
 .send-btn:disabled {
-  background: #e4e7ed;
-  color: #c0c4cc;
+  background: var(--el-fill-color);
+  color: var(--brand-text-placeholder);
   cursor: not-allowed;
 }
 </style>

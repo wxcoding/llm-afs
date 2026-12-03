@@ -1,5 +1,10 @@
 <template>
   <div class="knowledge-page">
+    <PageHeader
+      title="知识库"
+      description="防骗知识条目管理，支持分类、标签与语义检索"
+    />
+
     <FilterBar>
       <template #left>
         <el-radio-group v-model="searchMode" size="default" @change="handleSearchModeChange">
@@ -56,16 +61,22 @@
 
       <template v-else>
         <div class="knowledge-list">
-          <KnowledgeItem
-            v-for="k in knowledgeList"
-            :key="k.id"
-            :item="k"
-            :expanded="expandedIds.includes(k.id)"
-            :status-text="getStatusText(k.status)"
-            @toggle="toggleExpand(k.id)"
-            @edit="showEditDialog"
-            @delete="handleDelete"
-          />
+          <section v-for="group in groupedKnowledge" :key="group.name" class="know-group">
+            <div class="group-head">
+              <span class="group-name">{{ group.name }}</span>
+              <span class="group-count">{{ group.items.length }}</span>
+            </div>
+            <KnowledgeItem
+              v-for="k in group.items"
+              :key="k.id"
+              :item="k"
+              :expanded="expandedIds.includes(k.id)"
+              :status-text="getStatusText(k.status)"
+              @toggle="toggleExpand(k.id)"
+              @edit="showEditDialog"
+              @delete="handleDelete"
+            />
+          </section>
         </div>
 
         <el-empty v-if="knowledgeList.length === 0" description="暂无知识内容">
@@ -117,6 +128,7 @@ import dict from '@/utils/dict'
 import { isVectorStatusInProgress } from '@/utils/vectorStatus'
 import { useUserStore } from '@/stores/user'
 import FilterBar from '@/components/common/FilterBar.vue'
+import PageHeader from '@/components/common/PageHeader.vue'
 import KnowledgeItem from '@/components/business/KnowledgeItem.vue'
 import KnowledgeFormDialog from '@/components/business/KnowledgeFormDialog.vue'
 import KnowledgeUploadDialog from '@/components/business/KnowledgeUploadDialog.vue'
@@ -195,6 +207,19 @@ const scheduleVectorStatusPolling = () => {
     pollTimer = setTimeout(loadKnowledge, 3000)
   }
 }
+
+// 按分类分组展示：同类知识聚在一起，避免一长串平铺
+const groupedKnowledge = computed(() => {
+  const groups = new Map()
+  knowledgeList.value.forEach(item => {
+    const name = item.category || '未分类'
+    if (!groups.has(name)) groups.set(name, [])
+    groups.get(name).push(item)
+  })
+  return [...groups.entries()]
+    .map(([name, items]) => ({ name, items }))
+    .sort((a, b) => b.items.length - a.items.length)
+})
 
 const handleSearch = () => {
   if (searchMode.value === 'semantic') {
@@ -376,6 +401,13 @@ onBeforeUnmount(() => {
 
 .table-card {
   margin-bottom: 16px;
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+}
+
+.table-card :deep(.el-card__body) {
+  padding: 0;
 }
 
 .vector-stat-bar {
@@ -383,9 +415,10 @@ onBeforeUnmount(() => {
   gap: 16px;
   padding: 10px 16px;
   margin-bottom: 12px;
-  background: #fff;
-  border-radius: 4px;
-  box-shadow: 0 1px 4px rgba(0, 21, 41, 0.08);
+  background: var(--brand-bg-card);
+  border: 1px solid var(--brand-border-color-lighter);
+  border-radius: var(--brand-radius);
+  box-shadow: var(--brand-shadow);
 }
 
 .stat-item {
@@ -405,6 +438,34 @@ onBeforeUnmount(() => {
 .knowledge-list {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 24px;
+}
+
+.know-group {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.group-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-left: 2px;
+}
+
+.group-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--brand-text-main);
+}
+
+.group-count {
+  padding: 0 7px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--brand-text-sub);
+  background: var(--el-fill-color-light);
+  border-radius: 999px;
 }
 </style>

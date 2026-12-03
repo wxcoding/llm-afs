@@ -268,8 +268,8 @@ onMounted(loadData)
 .hero {
   position: relative;
   overflow: hidden;
-  background: #1f2d3d;
-  border-radius: 10px;
+  background: var(--brand-sidebar-bg);
+  border-radius: var(--brand-radius-lg);
   padding: 36px 40px 32px;
 }
 
@@ -418,8 +418,8 @@ onMounted(loadData)
   padding: 18px 0;
   background: var(--brand-bg-card);
   border: 1px solid var(--brand-border-color-lighter);
-  border-radius: 10px;
-  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.04);
+  border-radius: var(--brand-radius);
+  box-shadow: var(--brand-shadow);
 }
 
 .metric {
@@ -441,7 +441,7 @@ onMounted(loadData)
   font-size: 28px;
   font-weight: 600;
   line-height: 1.1;
-  color: #1f2d3d;
+  color: var(--brand-text-main);
   font-variant-numeric: tabular-nums;
 }
 
@@ -471,8 +471,8 @@ onMounted(loadData)
   padding: 18px 20px 20px;
   background: var(--brand-bg-card);
   border: 1px solid var(--brand-border-color-lighter);
-  border-radius: 10px;
-  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.04);
+  border-radius: var(--brand-radius);
+  box-shadow: var(--brand-shadow);
 }
 
 .panel-head {
@@ -487,7 +487,7 @@ onMounted(loadData)
   margin: 0;
   font-size: 15px;
   font-weight: 600;
-  color: #1f2d3d;
+  color: var(--brand-text-main);
 }
 
 .panel-head p {

@@ -2,6 +2,11 @@
   <div class="user-management">
     <template v-if="user">
       <el-config-provider :locale="zhCn">
+      <PageHeader
+        title="用户管理"
+        description="管理系统账号、角色与权限"
+      />
+
       <FilterBar>
         <template #left>
           <el-input
@@ -130,6 +135,7 @@ import zhCn from 'element-plus/dist/locale/zh-cn.mjs'
 import { storeToRefs } from 'pinia'
 import { useUserStore } from '@/stores/user'
 import FilterBar from '@/components/common/FilterBar.vue'
+import PageHeader from '@/components/common/PageHeader.vue'
 const { user } = storeToRefs(useUserStore())
 const loading = ref(false)
 const users = ref([])
