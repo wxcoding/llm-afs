@@ -1,14 +1,20 @@
 package com.afs.module.scamcase.service;
 
 import com.afs.exception.BusinessException;
+import com.afs.enums.VectorStatus;
 import com.afs.module.rag.ingestion.RagIngestionDispatcher;
 import com.afs.module.rag.ingestion.RagIngestionService;
+import com.afs.module.scamcase.entity.CaseAudit;
 import com.afs.module.scamcase.entity.ScamCase;
+import com.afs.module.scamcase.mapper.CaseAuditMapper;
 import com.afs.module.scamcase.mapper.ScamCaseMapper;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.LocalDateTime;
 import java.util.HashMap;
@@ -30,6 +36,9 @@ public class ScamCaseService {
 
     /** 诈骗案例数据访问接口 */
     private final ScamCaseMapper scamCaseMapper;
+
+    /** 诈骗案例审核记录 Mapper */
+    private final CaseAuditMapper caseAuditMapper;
 
     /** RAG 向量入库服务，用于案例向量索引的增删 */
     private final RagIngestionService ragIngestionService;
@@ -69,12 +78,13 @@ public class ScamCaseService {
     }
 
     /**
-     * 新增案例：入库后若内容非空则派发异步向量入库任务
+     * 新增案例：管理员直接发布，状态 ACTIVE；入库后若内容非空则派发异步向量入库任务
      *
      * @param scamCase 案例信息
      * @return 入库后的案例（含生成的 ID）
      */
     public ScamCase addCase(ScamCase scamCase) {
+        scamCase.setStatus("ACTIVE");
         scamCase.setCreateTime(LocalDateTime.now());
         scamCaseMapper.insert(scamCase);
         
@@ -229,5 +239,167 @@ public class ScamCaseService {
             }
         }
         return stats;
+    }
+
+    // ==================== 审核流程 ====================
+
+    /**
+     * 提交案例审核申请（普通用户新增/修改时调用）。
+     *
+     * @param caseId       案例 ID（新增时为 null）
+     * @param title        案例标题
+     * @param type         案例类型
+     * @param content      案例内容
+     * @param tips         防范提示
+     * @param submitUserId 提交人用户 ID
+     * @return 创建的审核记录
+     */
+    @Transactional
+    public CaseAudit submitForAudit(Long caseId, String title, String type,
+                                     String content, String tips, Long submitUserId) {
+        ScamCase scamCase;
+
+        if (caseId != null) {
+            // 修改已有案例：状态设为待审核，清除现有向量索引
+            scamCase = scamCaseMapper.selectById(caseId);
+            if (scamCase != null) {
+                scamCase.setStatus("PENDING_REVIEW");
+                scamCase.setVectorStatus(VectorStatus.PENDING.getCode());
+                scamCaseMapper.updateById(scamCase);
+                ragIngestionService.deleteScamCaseDocument(caseId);
+            }
+        } else {
+            // 新增案例：直接创建待审核状态的记录
+            scamCase = new ScamCase();
+            scamCase.setTitle(title);
+            scamCase.setType(type);
+            scamCase.setContent(content);
+            scamCase.setTips(tips);
+            scamCase.setStatus("PENDING_REVIEW");
+            scamCase.setCreateTime(LocalDateTime.now());
+            scamCaseMapper.insert(scamCase);
+            caseId = scamCase.getId();
+        }
+
+        // 创建审核记录
+        CaseAudit audit = new CaseAudit();
+        audit.setCaseId(caseId);
+        audit.setTitle(title);
+        audit.setType(type);
+        audit.setContent(content);
+        audit.setTips(tips);
+        audit.setAuditStatus("pending");
+        audit.setSubmitUserId(submitUserId);
+        audit.setSubmitTime(LocalDateTime.now());
+        caseAuditMapper.insert(audit);
+
+        return audit;
+    }
+
+    /**
+     * 获取待审核案例列表（按提交时间倒序）。
+     *
+     * @return 待审核记录列表
+     */
+    public List<CaseAudit> getPendingAudits() {
+        return caseAuditMapper.selectList(new QueryWrapper<CaseAudit>()
+                .eq("audit_status", "pending").orderByDesc("submit_time"));
+    }
+
+    /**
+     * 审核通过：案例状态变 ACTIVE，派发异步入库任务。
+     *
+     * @param auditId    审核记录 ID
+     * @param auditUserId 审核人 ID
+     * @param comment    审核意见
+     * @return 更新后的审核记录
+     */
+    @Transactional
+    public CaseAudit approveAudit(Long auditId, Long auditUserId, String comment) {
+        CaseAudit audit = caseAuditMapper.selectById(auditId);
+        if (audit == null) {
+            throw BusinessException.notFound("审核记录不存在");
+        }
+
+        // 更新审核记录
+        audit.setAuditStatus("approved");
+        audit.setAuditUserId(auditUserId);
+        audit.setAuditComment(comment);
+        audit.setAuditTime(LocalDateTime.now());
+        caseAuditMapper.updateById(audit);
+
+        if (audit.getCaseId() != null) {
+            // 更新案例内容 + 状态
+            ScamCase scamCase = new ScamCase();
+            scamCase.setId(audit.getCaseId());
+            scamCase.setTitle(audit.getTitle());
+            scamCase.setType(audit.getType());
+            scamCase.setContent(audit.getContent());
+            scamCase.setTips(audit.getTips());
+            scamCase.setStatus("ACTIVE");
+            scamCaseMapper.updateById(scamCase);
+
+            // 事务提交后再派发入库任务
+            dispatchAfterCommit(audit.getCaseId());
+        }
+        return audit;
+    }
+
+    /**
+     * 审核拒绝：案例状态变 REJECTED，清除向量索引。
+     *
+     * @param auditId    审核记录 ID
+     * @param auditUserId 审核人 ID
+     * @param comment    拒绝原因
+     * @return 更新后的审核记录
+     */
+    @Transactional
+    public CaseAudit rejectAudit(Long auditId, Long auditUserId, String comment) {
+        CaseAudit audit = caseAuditMapper.selectById(auditId);
+        if (audit == null) {
+            throw BusinessException.notFound("审核记录不存在");
+        }
+
+        // 更新审核记录
+        audit.setAuditStatus("rejected");
+        audit.setAuditUserId(auditUserId);
+        audit.setAuditComment(comment);
+        audit.setAuditTime(LocalDateTime.now());
+        caseAuditMapper.updateById(audit);
+
+        // 更新案例状态为已拒绝（仅针对已有案例）
+        if (audit.getCaseId() != null) {
+            ScamCase scamCase = scamCaseMapper.selectById(audit.getCaseId());
+            if (scamCase != null) {
+                scamCase.setStatus("REJECTED");
+                scamCase.setVectorStatus(VectorStatus.PENDING.getCode());
+                scamCaseMapper.updateById(scamCase);
+                ragIngestionService.deleteScamCaseDocument(audit.getCaseId());
+            }
+        }
+        return audit;
+    }
+
+    /**
+     * 事务提交后派发案例入库任务。
+     */
+    private void dispatchAfterCommit(Long caseId) {
+        Runnable dispatch = () -> {
+            try {
+                ragIngestionDispatcher.dispatchScamCaseUpsert(caseId);
+            } catch (Exception e) {
+                log.error("案例向量入库任务派发失败 [{}]: {}", caseId, e.getMessage());
+            }
+        };
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    dispatch.run();
+                }
+            });
+        } else {
+            dispatch.run();
+        }
     }
 }

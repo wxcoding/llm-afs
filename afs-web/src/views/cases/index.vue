@@ -69,6 +69,14 @@
                 {{ c.type }}
               </el-tag>
               <el-tag
+                v-if="isAdmin && c.status && c.status !== 'ACTIVE'"
+                :type="caseStatusPresentation(c.status).tagType"
+                size="small"
+                effect="plain"
+              >
+                {{ caseStatusPresentation(c.status).text }}
+              </el-tag>
+              <el-tag
                 v-if="isAdmin && c.vectorStatus"
                 :type="getVectorStatusPresentation(c.vectorStatus).tagType"
                 size="small"
@@ -178,6 +186,15 @@ const typeMeta = {
   网络诈骗: { color: '#e6a23c', icon: Connection },
   情感诈骗: { color: '#06b6d4', icon: ChatDotRound },
   投资诈骗: { color: '#7c6cf5', icon: TrendCharts }
+}
+
+const caseStatusPresentation = status => {
+  const map = {
+    PENDING_REVIEW: { text: '待审核', tagType: 'warning' },
+    REJECTED:       { text: '已拒绝', tagType: 'danger' },
+    INACTIVE:       { text: '已下线', tagType: 'info' }
+  }
+  return map[status] || { text: status, tagType: 'info' }
 }
 
 const cases = ref([])

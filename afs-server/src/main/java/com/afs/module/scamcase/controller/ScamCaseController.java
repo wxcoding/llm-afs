@@ -3,6 +3,7 @@ package com.afs.module.scamcase.controller;
 import com.afs.common.annotation.RequireRole;
 import com.afs.common.Result;
 import com.afs.module.knowledge.service.KnowledgeService;
+import com.afs.module.scamcase.entity.CaseAudit;
 import com.afs.module.scamcase.entity.ScamCase;
 import com.afs.module.scamcase.service.ScamCaseService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -142,5 +143,46 @@ public class ScamCaseController {
     @GetMapping("/vector-status")
     public Result<Map<String, Long>> getVectorStatusStats() {
         return Result.success(scamCaseService.getVectorStatusStats());
+    }
+
+    // ==================== 审核流程 ====================
+
+    @Operation(summary = "提交案例审核", description = "普通用户新增/修改案例时调用，提交后状态为待审核")
+    @PostMapping("/audit/submit")
+    public Result<CaseAudit> submitAudit(
+            @RequestParam(required = false) Long caseId,
+            @RequestParam String title,
+            @RequestParam String type,
+            @RequestParam String content,
+            @RequestParam(required = false) String tips,
+            @RequestParam Long submitUserId) {
+        return Result.success(scamCaseService.submitForAudit(caseId, title, type, content, tips, submitUserId));
+    }
+
+    @Operation(summary = "获取待审核案例列表", description = "管理员查看待审核的案例")
+    @RequireRole("ADMIN")
+    @GetMapping("/audit/pending")
+    public Result<List<CaseAudit>> getPendingAudits() {
+        return Result.success(scamCaseService.getPendingAudits());
+    }
+
+    @Operation(summary = "审核通过")
+    @RequireRole("ADMIN")
+    @PostMapping("/audit/{auditId}/approve")
+    public Result<CaseAudit> approveAudit(
+            @Parameter(description = "审核记录 ID") @PathVariable Long auditId,
+            @RequestParam Long auditUserId,
+            @RequestParam(required = false) String comment) {
+        return Result.success(scamCaseService.approveAudit(auditId, auditUserId, comment));
+    }
+
+    @Operation(summary = "审核拒绝")
+    @RequireRole("ADMIN")
+    @PostMapping("/audit/{auditId}/reject")
+    public Result<CaseAudit> rejectAudit(
+            @Parameter(description = "审核记录 ID") @PathVariable Long auditId,
+            @RequestParam Long auditUserId,
+            @RequestParam(required = false) String comment) {
+        return Result.success(scamCaseService.rejectAudit(auditId, auditUserId, comment));
     }
 }
