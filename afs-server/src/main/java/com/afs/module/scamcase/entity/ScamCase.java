@@ -33,6 +33,9 @@ public class ScamCase {
     /** 防骗提示 */
     private String tips;
 
+    /** 向量化处理状态：PENDING/PROCESSING/SUCCESS/FAILED */
+    private String vectorStatus;
+
     /** 创建时间 */
     private LocalDateTime createTime;
 }

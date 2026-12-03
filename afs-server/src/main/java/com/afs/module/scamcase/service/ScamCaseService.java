@@ -11,7 +11,9 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -201,5 +203,31 @@ public class ScamCaseService {
         }
         log.info("案例向量补缺：派发 {} 条", dispatched);
         return dispatched;
+    }
+
+    /**
+     * 统计案例向量化状态分布。
+     *
+     * @return 各状态数量 Map（pending / processing / success / failed）
+     */
+    public Map<String, Long> getVectorStatusStats() {
+        List<Map<String, Object>> rows = scamCaseMapper.selectMaps(
+                new QueryWrapper<ScamCase>()
+                        .select("vector_status as status", "count(*) as cnt")
+                        .groupBy("vector_status")
+        );
+        Map<String, Long> stats = new HashMap<>();
+        stats.put("pending", 0L);
+        stats.put("processing", 0L);
+        stats.put("success", 0L);
+        stats.put("failed", 0L);
+        for (Map<String, Object> row : rows) {
+            String status = (String) row.get("status");
+            Long cnt = ((Number) row.get("cnt")).longValue();
+            if (status != null && stats.containsKey(status.toLowerCase())) {
+                stats.put(status.toLowerCase(), cnt);
+            }
+        }
+        return stats;
     }
 }

@@ -23,3 +23,7 @@ export const updateCase = (id, data) => {
 export const deleteCase = (id) => {
   return request.delete(`/cases/${id}`)
 }
+
+export const getVectorStatusStats = () => {
+  return request.get('/cases/vector-status')
+}

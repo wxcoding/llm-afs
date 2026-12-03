@@ -130,4 +130,17 @@ public class ScamCaseController {
             @Parameter(description = "案例类型过滤") @RequestParam(required = false) String caseType) {
         return Result.success(knowledgeService.semanticSearch(query, topK, "scamcase", caseType));
     }
+
+    // ==================== 向量化状态 ====================
+
+    /**
+     * 查询案例库向量化状态分布统计
+     *
+     * @return 各状态数量 Map（pending / processing / success / failed）
+     */
+    @Operation(summary = "查询案例向量化状态统计")
+    @GetMapping("/vector-status")
+    public Result<Map<String, Long>> getVectorStatusStats() {
+        return Result.success(scamCaseService.getVectorStatusStats());
+    }
 }

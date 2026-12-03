@@ -73,6 +73,7 @@ public class RagIngestionProcessor {
             log.warn("[RAG入库] 案例记录不存在，跳过: id={}", id);
             return;
         }
+        updateCaseVectorStatus(id, VectorStatus.PROCESSING);
         try {
             if (scamCase.getContent() != null && !scamCase.getContent().isEmpty()) {
                 ragIngestionService.addScamCaseDocument(
@@ -81,7 +82,9 @@ public class RagIngestionProcessor {
             } else {
                 ragIngestionService.deleteScamCaseDocument(id);
             }
+            updateCaseVectorStatus(id, VectorStatus.SUCCESS);
         } catch (Exception e) {
+            updateCaseVectorStatus(id, VectorStatus.FAILED);
             log.error("[RAG入库] 诈骗案例向量化失败: id={}", id, e);
         }
     }
@@ -98,5 +101,18 @@ public class RagIngestionProcessor {
         update.setVectorStatus(status.getCode());
         // MyBatis-Plus updateById 只更新非空字段，这里仅刷新 vector_status
         knowledgeMapper.updateById(update);
+    }
+
+    /**
+     * 更新诈骗案例记录的向量化状态。
+     *
+     * @param id     案例记录主键
+     * @param status 目标向量化状态
+     */
+    private void updateCaseVectorStatus(Long id, VectorStatus status) {
+        ScamCase update = new ScamCase();
+        update.setId(id);
+        update.setVectorStatus(status.getCode());
+        scamCaseMapper.updateById(update);
     }
 }

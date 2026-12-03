@@ -39,6 +39,14 @@
       </template>
     </FilterBar>
 
+    <!-- 向量化状态统计面板 -->
+    <div v-if="isAdmin" class="vector-stat-bar">
+      <div v-for="item in statItems" :key="item.key" class="stat-item">
+        <el-tag :type="item.tagType" size="small" effect="plain">{{ item.label }}</el-tag>
+        <span class="stat-count">{{ vectorStats[item.key] || 0 }}</span>
+      </div>
+    </div>
+
     <!-- 案例列表（关键词模式） -->
     <div v-if="searchMode === 'keyword'" class="cases-grid">
       <template v-if="filteredCases.length">
@@ -142,7 +150,7 @@ import { ref, computed, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus, Phone, Connection, ChatDotRound, TrendCharts, InfoFilled, Edit, Delete } from '@element-plus/icons-vue'
 import { storeToRefs } from 'pinia'
-import { getAllCases, getCasesByType, addCase, updateCase, deleteCase } from '@/api/cases'
+import { getAllCases, getCasesByType, addCase, updateCase, deleteCase, getVectorStatusStats } from '@/api/cases'
 import { semanticSearch } from '@/api/knowledge'
 import { useUserStore } from '@/stores/user'
 import FilterBar from '@/components/common/FilterBar.vue'
@@ -172,6 +180,14 @@ const formVisible = ref(false)
 const isEdit = ref(false)
 const submitting = ref(false)
 const currentCase = ref(null)
+const vectorStats = ref({ pending: 0, processing: 0, success: 0, failed: 0 })
+
+const statItems = [
+  { key: 'pending', label: '待向量化', tagType: 'info' },
+  { key: 'processing', label: '向量化中', tagType: 'warning' },
+  { key: 'success', label: '已索引', tagType: 'success' },
+  { key: 'failed', label: '索引失败', tagType: 'danger' }
+]
 const form = ref({
   id: null,
   title: '',
@@ -214,6 +230,18 @@ const loadCases = async () => {
     }
   } finally {
     loading.value = false
+  }
+}
+
+const loadVectorStats = async () => {
+  if (!isAdmin.value) return
+  try {
+    const res = await getVectorStatusStats()
+    if (res.success) {
+      vectorStats.value = res.data || { pending: 0, processing: 0, success: 0, failed: 0 }
+    }
+  } catch (e) {
+    // 静默失败，不影响主流程
   }
 }
 
@@ -319,12 +347,47 @@ const handleDelete = async (id) => {
 
 onMounted(() => {
   loadCases()
+  loadVectorStats()
+  // 向量化状态轮询：有待处理任务时每 3 秒刷新，全部完成后停止
+  let pollTimer = setInterval(async () => {
+    await loadVectorStats()
+    const s = vectorStats.value
+    if (s.pending === 0 && s.processing === 0) {
+      clearInterval(pollTimer)
+    }
+  }, 3000)
+  // 1 分钟兜底清除
+  setTimeout(() => clearInterval(pollTimer), 60000)
 })
 </script>
 
 <style scoped>
 .cases-page {
   padding: 0;
+}
+
+.vector-stat-bar {
+  display: flex;
+  gap: 16px;
+  padding: 10px 16px;
+  margin-bottom: 12px;
+  background: #fff;
+  border-radius: 4px;
+  box-shadow: 0 1px 4px rgba(0, 21, 41, 0.08);
+}
+
+.stat-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.stat-count {
+  font-size: 18px;
+  font-weight: 600;
+  color: #303133;
+  min-width: 24px;
+  text-align: center;
 }
 
 /* 卡片网格 */

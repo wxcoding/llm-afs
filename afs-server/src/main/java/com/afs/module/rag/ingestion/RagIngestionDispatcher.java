@@ -3,6 +3,8 @@ package com.afs.module.rag.ingestion;
 import com.afs.enums.VectorStatus;
 import com.afs.module.knowledge.entity.Knowledge;
 import com.afs.module.knowledge.mapper.KnowledgeMapper;
+import com.afs.module.scamcase.entity.ScamCase;
+import com.afs.module.scamcase.mapper.ScamCaseMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
@@ -28,6 +30,9 @@ public class RagIngestionDispatcher {
     /** 知识库记录 Mapper */
     private final KnowledgeMapper knowledgeMapper;
 
+    /** 诈骗案例记录 Mapper */
+    private final ScamCaseMapper scamCaseMapper;
+
     /** RAG 入库专用线程池 */
     private final Executor ragIngestionExecutor;
 
@@ -36,13 +41,16 @@ public class RagIngestionDispatcher {
      *
      * @param ragIngestionProcessor 入库任务处理器
      * @param knowledgeMapper       知识库记录 Mapper
+     * @param scamCaseMapper        诈骗案例记录 Mapper
      * @param ragIngestionExecutor  RAG 入库专用线程池
      */
     public RagIngestionDispatcher(RagIngestionProcessor ragIngestionProcessor,
                                   KnowledgeMapper knowledgeMapper,
+                                  ScamCaseMapper scamCaseMapper,
                                   @Qualifier("ragIngestionExecutor") Executor ragIngestionExecutor) {
         this.ragIngestionProcessor = ragIngestionProcessor;
         this.knowledgeMapper = knowledgeMapper;
+        this.scamCaseMapper = scamCaseMapper;
         this.ragIngestionExecutor = ragIngestionExecutor;
     }
 
@@ -58,6 +66,7 @@ public class RagIngestionDispatcher {
      * 派发诈骗案例入库任务。
      */
     public void dispatchScamCaseUpsert(Long caseId) {
+        markCasePending(caseId);
         ragIngestionExecutor.execute(() -> ragIngestionProcessor.processScamCase(caseId));
     }
 
@@ -71,5 +80,17 @@ public class RagIngestionDispatcher {
         update.setId(knowledgeId);
         update.setVectorStatus(VectorStatus.PENDING.getCode());
         knowledgeMapper.updateById(update);
+    }
+
+    /**
+     * 将诈骗案例的向量化状态置为 PENDING，标记等待入库。
+     *
+     * @param caseId 案例记录主键
+     */
+    private void markCasePending(Long caseId) {
+        ScamCase update = new ScamCase();
+        update.setId(caseId);
+        update.setVectorStatus(VectorStatus.PENDING.getCode());
+        scamCaseMapper.updateById(update);
     }
 }
