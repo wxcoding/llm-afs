@@ -1,48 +1,43 @@
 <template>
   <div v-loading="loading" class="cases-page">
-    <!-- 类型筛选 + 搜索 + 操作按钮 -->
-    <div class="filter-card">
-      <div class="type-pills">
-        <button
-          class="pill"
-          :class="{ active: selectedType === '' }"
-          @click="selectType('')"
-        >全部</button>
-        <button
-          v-for="(meta, type) in typeMeta"
-          :key="type"
-          class="pill"
-          :class="{ active: selectedType === type }"
-          @click="selectType(type)"
+    <FilterBar>
+      <template #left>
+        <el-radio-group v-model="searchMode" size="default" @change="handleSearchModeChange">
+          <el-radio-button value="keyword">关键词</el-radio-button>
+          <el-radio-button value="semantic">语义</el-radio-button>
+        </el-radio-group>
+        <el-input
+          v-model="searchKeyword"
+          :placeholder="searchMode === 'semantic' ? '输入案情描述，按语义检索案例...' : '搜索案例...'"
+          clearable
+          style="width: 260px"
+          @keyup.enter="handleSearch"
+          @clear="handleSearchClear"
         >
-          <el-icon><component :is="meta.icon" /></el-icon>
-          {{ type }}
-        </button>
-      </div>
-      <div class="filter-card-right">
-        <div class="search-area">
-          <el-radio-group v-model="searchMode" size="small" @change="handleSearchModeChange">
-            <el-radio-button value="keyword">关键词</el-radio-button>
-            <el-radio-button value="semantic">语义</el-radio-button>
-          </el-radio-group>
-          <el-input
-            v-model="searchKeyword"
-            :placeholder="searchMode === 'semantic' ? '输入案情描述，按语义检索案例...' : '在当前类型内搜索...'"
-            clearable
-            style="width: 260px"
-            @keyup.enter="handleSearch"
-            @clear="handleSearchClear"
-          >
-            <template #append>
-              <el-button @click="handleSearch">搜索</el-button>
-            </template>
-          </el-input>
-        </div>
-        <el-button v-if="isAdmin" type="primary" @click="showAddDialog">
-          <el-icon style="margin-right: 4px"><Plus /></el-icon>新增案例
-        </el-button>
-      </div>
-    </div>
+          <template #append>
+            <el-button @click="handleSearch">搜索</el-button>
+          </template>
+        </el-input>
+        <el-select
+          v-model="selectedType"
+          :disabled="searchMode === 'semantic'"
+          placeholder="选择类型"
+          style="width: 150px"
+          @change="selectType"
+        >
+          <el-option label="全部类型" value="" />
+          <el-option
+            v-for="(meta, type) in typeMeta"
+            :key="type"
+            :label="type"
+            :value="type"
+          />
+        </el-select>
+      </template>
+      <template #right>
+        <el-button v-if="isAdmin" type="primary" :icon="Plus" @click="showAddDialog">新增案例</el-button>
+      </template>
+    </FilterBar>
 
     <!-- 案例列表（关键词模式） -->
     <div v-if="searchMode === 'keyword'" class="cases-grid">
@@ -150,6 +145,7 @@ import { storeToRefs } from 'pinia'
 import { getAllCases, getCasesByType, addCase, updateCase, deleteCase } from '@/api/cases'
 import { semanticSearch } from '@/api/knowledge'
 import { useUserStore } from '@/stores/user'
+import FilterBar from '@/components/common/FilterBar.vue'
 import SemanticResultList from '@/components/business/SemanticResultList.vue'
 
 // 仅管理员可见案例增删改操作
@@ -329,61 +325,6 @@ onMounted(() => {
 <style scoped>
 .cases-page {
   padding: 0;
-}
-
-/* 筛选卡片 */
-.filter-card {
-  background: #fff;
-  padding: 12px 16px;
-  border-radius: 4px;
-  box-shadow: 0 1px 4px rgba(0, 21, 41, 0.08);
-  margin-bottom: 16px;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
-.filter-card-right {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
-.search-area {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.type-pills {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.pill {
-  border: 1px solid #dcdfe6;
-  background: #fff;
-  color: #606266;
-  padding: 5px 14px;
-  border-radius: 4px;
-  font-size: 13px;
-  cursor: pointer;
-  transition: all 0.2s;
-}
-
-.pill:hover {
-  border-color: #409eff;
-  color: #409eff;
-}
-
-.pill.active {
-  background: #409eff;
-  border-color: #409eff;
-  color: #fff;
 }
 
 /* 卡片网格 */

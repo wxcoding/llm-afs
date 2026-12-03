@@ -32,6 +32,10 @@ export const deleteKnowledge = (id) => {
 
 // ==================== 搜索与向量同步 ====================
 
+export const getVectorStatusStats = () => {
+  return request.get('/knowledge/vector-status')
+}
+
 export const semanticSearch = (query, topK = 5, sourceType = 'knowledge', caseType) => {
   const params = { query, topK, sourceType }
   if (caseType) params.caseType = caseType

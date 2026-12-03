@@ -883,5 +883,22 @@ public class KnowledgeService {
         }
     }
 
+    /**
+     * 获取知识库向量化状态统计，按 vector_status 分组计数
+     *
+     * @return 各状态的数量映射，key 为 VectorStatus 枚举码，value 为计数
+     */
+    public Map<String, Long> getVectorStatusStats() {
+        QueryWrapper<Knowledge> wrapper = new QueryWrapper<Knowledge>()
+                .select("vector_status", "COUNT(*) AS cnt")
+                .groupBy("vector_status");
+        List<Map<String, Object>> rows = knowledgeMapper.selectMaps(wrapper);
+        return rows.stream().collect(Collectors.toMap(
+                m -> (String) m.get("vector_status"),
+                m -> ((Number) m.get("cnt")).longValue(),
+                (a, b) -> a
+        ));
+    }
+
     // 向量入库走线程池异步链路：见 RagIngestionDispatcher / RagIngestionProcessor / RagIngestionRecovery
 }

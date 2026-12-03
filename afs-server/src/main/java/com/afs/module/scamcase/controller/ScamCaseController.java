@@ -2,6 +2,7 @@ package com.afs.module.scamcase.controller;
 
 import com.afs.common.annotation.RequireRole;
 import com.afs.common.Result;
+import com.afs.module.knowledge.service.KnowledgeService;
 import com.afs.module.scamcase.entity.ScamCase;
 import com.afs.module.scamcase.service.ScamCaseService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -11,6 +12,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import java.util.Map;
 
 /**
  * 诈骗案例管理控制器
@@ -28,6 +30,11 @@ public class ScamCaseController {
 
     /** 诈骗案例服务 */
     private final ScamCaseService scamCaseService;
+
+    /** 知识服务，复用其语义检索能力代理案例库搜索 */
+    private final KnowledgeService knowledgeService;
+
+    // ==================== CRUD ====================
 
     /**
      * 获取案例列表，可按案例类型筛选
@@ -103,5 +110,24 @@ public class ScamCaseController {
             @Parameter(description = "案例 ID", required = true) @PathVariable Long id) {
         scamCaseService.deleteCase(id);
         return Result.success("删除成功");
+    }
+
+    // ==================== 语义搜索（代理） ====================
+
+    /**
+     * 案例库语义搜索，复用知识库的统一检索链路
+     *
+     * @param query    搜索查询
+     * @param topK     返回结果数量
+     * @param caseType 可选的案例类型过滤
+     * @return 语义搜索结果列表
+     */
+    @Operation(summary = "案例库语义搜索", description = "基于向量相似度的语义搜索，底层复用知识库统一检索链路")
+    @GetMapping("/search/semantic")
+    public Result<List<Map<String, Object>>> semanticSearch(
+            @Parameter(description = "搜索查询", required = true) @RequestParam String query,
+            @Parameter(description = "返回结果数量") @RequestParam(defaultValue = "5") int topK,
+            @Parameter(description = "案例类型过滤") @RequestParam(required = false) String caseType) {
+        return Result.success(knowledgeService.semanticSearch(query, topK, "scamcase", caseType));
     }
 }

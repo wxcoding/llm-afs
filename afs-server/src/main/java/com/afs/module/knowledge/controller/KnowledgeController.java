@@ -137,6 +137,17 @@ public class KnowledgeController {
     // ==================== 搜索与向量同步 ====================
 
     /**
+     * 获取知识库向量化状态统计
+     *
+     * @return 各向量化状态的数量分布
+     */
+    @Operation(summary = "获取向量化状态统计", description = "按 PENDING / PROCESSING / SUCCESS / FAILED 分组计数")
+    @GetMapping("/vector-status")
+    public Result<Map<String, Long>> getVectorStatusStats() {
+        return Result.success(knowledgeService.getVectorStatusStats());
+    }
+
+    /**
      * 语义搜索，基于向量相似度检索指定来源
      *
      * @param query      搜索查询

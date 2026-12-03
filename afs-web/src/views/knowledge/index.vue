@@ -2,19 +2,13 @@
   <div class="knowledge-page">
     <FilterBar>
       <template #left>
-        <el-select v-model="selectedCategory" :disabled="searchMode === 'semantic'"
-                   placeholder="选择分类" style="width: 150px" @change="loadKnowledge">
-          <el-option label="全部分类" value="" />
-          <el-option
-            v-for="option in categoryOptions"
-            :key="option.value"
-            :label="option.label"
-            :value="option.value"
-          />
-        </el-select>
+        <el-radio-group v-model="searchMode" size="default" @change="handleSearchModeChange">
+          <el-radio-button value="keyword">关键词</el-radio-button>
+          <el-radio-button value="semantic">语义</el-radio-button>
+        </el-radio-group>
         <el-input
           v-model="searchKeyword"
-          placeholder="搜索知识..."
+          :placeholder="searchMode === 'semantic' ? '输入语义检索内容...' : '搜索知识...'"
           clearable
           style="width: 250px"
           @keyup.enter="handleSearch"
@@ -23,6 +17,21 @@
             <el-button @click="handleSearch">搜索</el-button>
           </template>
         </el-input>
+        <el-select
+          v-model="selectedCategory"
+          :disabled="searchMode === 'semantic'"
+          placeholder="选择分类"
+          style="width: 150px"
+          @change="loadKnowledge"
+        >
+          <el-option label="全部分类" value="" />
+          <el-option
+            v-for="option in categoryOptions"
+            :key="option.value"
+            :label="option.label"
+            :value="option.value"
+          />
+        </el-select>
       </template>
       <template #right>
         <el-button type="primary" :icon="Plus" @click="showAddDialog">新增知识</el-button>
@@ -30,14 +39,15 @@
       </template>
     </FilterBar>
 
-    <el-card shadow="never" class="table-card">
-      <div class="search-tabs">
-        <el-radio-group v-model="searchMode" @change="handleSearchModeChange">
-          <el-radio-button value="keyword">关键词搜索</el-radio-button>
-          <el-radio-button value="semantic">语义搜索</el-radio-button>
-        </el-radio-group>
+    <!-- 向量化状态统计面板 -->
+    <div v-if="isAdmin" class="vector-stat-bar">
+      <div v-for="item in statItems" :key="item.key" class="stat-item">
+        <el-tag :type="item.tagType" size="small" effect="plain">{{ item.label }}</el-tag>
+        <span class="stat-count">{{ vectorStats[item.key] || 0 }}</span>
       </div>
+    </div>
 
+    <el-card shadow="never" class="table-card">
       <template v-if="searchMode === 'semantic'">
         <SemanticResultList v-if="semanticResults.length > 0" :results="semanticResults" />
         <el-empty v-else-if="semanticSearched" description="未找到相关内容" />
@@ -100,7 +110,8 @@ import {
   updateKnowledge,
   deleteKnowledge,
   uploadDocument,
-  submitForAudit
+  submitForAudit,
+  getVectorStatusStats
 } from '@/api/knowledge'
 import dict from '@/utils/dict'
 import { isVectorStatusInProgress } from '@/utils/vectorStatus'
@@ -131,6 +142,26 @@ const isAdmin = computed(() => userStore.isAdmin)
 
 const categoryOptions = ref([])
 
+const vectorStats = ref({})
+
+const statItems = [
+  { key: 'PENDING', label: '待向量化', tagType: 'info' },
+  { key: 'PROCESSING', label: '向量化中', tagType: 'warning' },
+  { key: 'SUCCESS', label: '已索引', tagType: 'success' },
+  { key: 'FAILED', label: '索引失败', tagType: 'danger' }
+]
+
+const loadVectorStats = async () => {
+  try {
+    const res = await getVectorStatusStats()
+    if (res.success) {
+      vectorStats.value = res.data || {}
+    }
+  } catch (e) {
+    // 拦截器已统一提示错误
+  }
+}
+
 const initDicts = async () => {
   await dict.getBatchDict(['knowledge_category', 'knowledge_status'])
   categoryOptions.value = dict.getDictOptions('knowledge_category')
@@ -148,6 +179,7 @@ const loadKnowledge = async () => {
   if (res.success) {
     knowledgeList.value = res.data || []
     scheduleVectorStatusPolling()
+    loadVectorStats()
   }
 }
 
@@ -346,8 +378,28 @@ onBeforeUnmount(() => {
   margin-bottom: 16px;
 }
 
-.search-tabs {
-  margin-bottom: 16px;
+.vector-stat-bar {
+  display: flex;
+  gap: 16px;
+  padding: 10px 16px;
+  margin-bottom: 12px;
+  background: #fff;
+  border-radius: 4px;
+  box-shadow: 0 1px 4px rgba(0, 21, 41, 0.08);
+}
+
+.stat-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.stat-count {
+  font-size: 18px;
+  font-weight: 600;
+  color: #303133;
+  min-width: 24px;
+  text-align: center;
 }
 
 .knowledge-list {
