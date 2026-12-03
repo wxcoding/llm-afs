@@ -52,6 +52,10 @@ const inputMessage = ref('')
 const loading = ref(false)
 const messagesContainer = ref(null)
 let abortController = null
+// 每次 sendMessage 自增的请求 ID，用于 finally 守卫：防止被中断的旧流
+// 回来把新流的 loading 状态错误复位（模块级 abortController 引用比较太脆弱，
+// 在 async/await 时序下容易因为边界场景意外失配）
+let currentRequestId = 0
 
 const questionGroups = [
   {
@@ -163,6 +167,8 @@ const sendMessage = async (content) => {
     return
   }
 
+  // 自增请求 ID，finally 用它判断自己是不是当前活动的请求
+  const myRequestId = ++currentRequestId
   loading.value = true
 
   try {
@@ -282,7 +288,11 @@ const sendMessage = async (content) => {
       }
     }
   } finally {
-    if (abortController === controller) {
+    // 只有当前请求仍是最新的那个，才复位 loading：
+    // 如果中间用户点了新对话/切换会话（interruptGeneration 会 abort 旧流），
+    // 或紧接着发了新问题（currentRequestId 被自增到 myRequestId+1），
+    // 这里必须跳过复位，避免覆盖新流的 loading=true 状态
+    if (myRequestId === currentRequestId) {
       loading.value = false
       abortController = null
     }
