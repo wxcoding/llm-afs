@@ -160,14 +160,14 @@ public class ScamCaseController {
     }
 
     @Operation(summary = "获取待审核案例列表", description = "管理员查看待审核的案例")
-    @RequireRole("ADMIN")
+    @RequireRole
     @GetMapping("/audit/pending")
     public Result<List<CaseAudit>> getPendingAudits() {
         return Result.success(scamCaseService.getPendingAudits());
     }
 
     @Operation(summary = "审核通过")
-    @RequireRole("ADMIN")
+    @RequireRole
     @PostMapping("/audit/{auditId}/approve")
     public Result<CaseAudit> approveAudit(
             @Parameter(description = "审核记录 ID") @PathVariable Long auditId,
@@ -177,7 +177,7 @@ public class ScamCaseController {
     }
 
     @Operation(summary = "审核拒绝")
-    @RequireRole("ADMIN")
+    @RequireRole
     @PostMapping("/audit/{auditId}/reject")
     public Result<CaseAudit> rejectAudit(
             @Parameter(description = "审核记录 ID") @PathVariable Long auditId,
