@@ -2,7 +2,8 @@
   <div class="user-management">
     <template v-if="user">
       <el-config-provider :locale="zhCn">
-        <div class="filter-card">
+      <FilterBar>
+        <template #left>
           <el-input
             v-model="searchText"
             placeholder="搜索用户名、昵称、手机号或邮箱"
@@ -17,10 +18,13 @@
               </el-button>
             </template>
           </el-input>
+        </template>
+        <template #right>
           <el-button type="primary" @click="showCreateDialog">
             <el-icon style="margin-right: 4px"><Plus /></el-icon>添加用户
           </el-button>
-        </div>
+        </template>
+      </FilterBar>
 
         <el-card shadow="never" class="table-card">
           <el-table v-loading="loading" :data="filteredUsers" style="width: 100%">
@@ -125,6 +129,7 @@ import { getAllUsers, createUser, updateUserByAdmin, deleteUser } from '@/api/us
 import zhCn from 'element-plus/dist/locale/zh-cn.mjs'
 import { storeToRefs } from 'pinia'
 import { useUserStore } from '@/stores/user'
+import FilterBar from '@/components/common/FilterBar.vue'
 const { user } = storeToRefs(useUserStore())
 const loading = ref(false)
 const users = ref([])
@@ -306,19 +311,6 @@ onMounted(() => {
 <style scoped>
 .user-management {
   padding: 0;
-}
-
-.filter-card {
-  background: #fff;
-  padding: 12px 16px;
-  border-radius: 4px;
-  box-shadow: 0 1px 4px rgba(0, 21, 41, 0.08);
-  margin-bottom: 16px;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
 }
 
 .table-card {

@@ -2,6 +2,7 @@ package com.afs.module.scamcase.controller;
 
 import com.afs.exception.BusinessException;
 import com.afs.exception.GlobalExceptionHandler;
+import com.afs.module.knowledge.service.KnowledgeService;
 import com.afs.module.scamcase.entity.ScamCase;
 import com.afs.module.scamcase.service.ScamCaseService;
 import org.junit.jupiter.api.BeforeEach;
@@ -31,11 +32,14 @@ class ScamCaseControllerTest {
 
     private ScamCaseService scamCaseService;
 
+    private KnowledgeService knowledgeService;
+
     @BeforeEach
     void setUp() {
         scamCaseService = mock(ScamCaseService.class);
+        knowledgeService = mock(KnowledgeService.class);
         // 注册全局异常处理器以覆盖业务异常分支
-        mockMvc = MockMvcBuilders.standaloneSetup(new ScamCaseController(scamCaseService))
+        mockMvc = MockMvcBuilders.standaloneSetup(new ScamCaseController(scamCaseService, knowledgeService))
                 .setControllerAdvice(new GlobalExceptionHandler())
                 .build();
     }

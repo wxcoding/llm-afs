@@ -3,6 +3,7 @@ package com.afs.module.rag.ingestion;
 import com.afs.enums.VectorStatus;
 import com.afs.module.knowledge.entity.Knowledge;
 import com.afs.module.knowledge.mapper.KnowledgeMapper;
+import com.afs.module.scamcase.mapper.ScamCaseMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -28,12 +29,14 @@ class RagIngestionDispatcherTest {
     private RagIngestionProcessor ragIngestionProcessor;
     @Mock
     private KnowledgeMapper knowledgeMapper;
+    @Mock
+    private ScamCaseMapper scamCaseMapper;
 
     private RagIngestionDispatcher dispatcher;
 
     @BeforeEach
     void setUp() {
-        dispatcher = new RagIngestionDispatcher(ragIngestionProcessor, knowledgeMapper, Runnable::run);
+        dispatcher = new RagIngestionDispatcher(ragIngestionProcessor, knowledgeMapper, scamCaseMapper, Runnable::run);
     }
 
     // 派发知识任务：先将记录置为 PENDING，再提交线程池异步处理
