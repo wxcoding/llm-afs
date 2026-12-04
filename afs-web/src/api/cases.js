@@ -31,7 +31,8 @@ export const getVectorStatusStats = () => {
 // ==================== 审核流程 ====================
 
 export const submitCaseAudit = (data) => {
-  return request.post('/cases/audit/submit', data)
+  // 后端使用 @RequestParam 接收，需以查询参数提交
+  return request.post('/cases/audit/submit', null, { params: data })
 }
 
 export const getPendingCaseAudits = () => {

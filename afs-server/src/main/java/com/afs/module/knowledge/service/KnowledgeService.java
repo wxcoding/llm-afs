@@ -404,10 +404,11 @@ public class KnowledgeService {
     }
 
     /**
-     * 启动时补齐知识库向量索引：以 rag_chunk 实际写入情况为准，只派发缺失的已发布知识。
+     * 启动时补齐知识库向量索引：派发缺失或上次失败、且有内容的已发布知识。
      *
      * <p>不信任 vector_status 判断索引是否存在（清表重建后状态仍是 SUCCESS 会漏派），
-     * 该字段仅作为失败信号；任何失败都不会破坏已有索引，下次启动自动重试。</p>
+     * 但 FAILED 必须重试：并发重建时可能出现切片已写入、状态却被另一个任务改成失败，
+     * 只按 rag_chunk 判断会永久卡在“索引失败”。写入端使用 upsert，重试是幂等的。</p>
      *
      * @return 本次派发的知识数量
      */
@@ -418,7 +419,9 @@ public class KnowledgeService {
 
         int dispatched = 0;
         for (Knowledge k : active) {
-            if (k.getContent() != null && !k.getContent().isBlank() && !indexedIds.contains(k.getId())) {
+            boolean failed = VectorStatus.FAILED.getCode().equals(k.getVectorStatus());
+            boolean missing = !indexedIds.contains(k.getId());
+            if (k.getContent() != null && !k.getContent().isBlank() && (missing || failed)) {
                 ragIngestionDispatcher.dispatchKnowledgeUpsert(k.getId());
                 dispatched++;
             }

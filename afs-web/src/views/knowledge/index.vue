@@ -93,6 +93,7 @@
       :submitting="submitting"
       :category-options="categoryOptions"
       @submit="handleSubmit"
+      @submit-audit="handleSubmitAudit"
     />
 
     <KnowledgeUploadDialog
@@ -320,6 +321,31 @@ const handleSubmit = async (payload) => {
         ElMessage.success('添加成功')
       }
     }
+    dialogVisible.value = false
+    loadKnowledge()
+  } catch (e) {
+    // 拦截器已统一提示错误
+  } finally {
+    submitting.value = false
+  }
+}
+
+// 管理员新增时也可主动走审核：不直接发布，交给“知识审核”页处理
+const handleSubmitAudit = async (payload) => {
+  if (!payload.title || !payload.category || !payload.content) {
+    ElMessage.warning('请填写完整信息')
+    return
+  }
+  submitting.value = true
+  try {
+    await submitForAudit({
+      knowledgeId: null,
+      title: payload.title,
+      content: payload.content,
+      category: payload.category,
+      submitUserId: userStore.userId
+    })
+    ElMessage.success('已提交审核，等待管理员审批')
     dialogVisible.value = false
     loadKnowledge()
   } catch (e) {

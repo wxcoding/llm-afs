@@ -16,6 +16,7 @@ import org.mockito.ArgumentCaptor;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.Message;
+import org.springframework.ai.chat.messages.SystemMessage;
 import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
@@ -30,6 +31,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -75,6 +77,10 @@ class ChatServiceTest {
                 new RagMetrics(new SimpleMeterRegistry()));
         // 直接 new 出来的实例不会注入 @Value，检索超时需手动赋值，否则超时为 0 会立即降级
         ReflectionTestUtils.setField(chatService, "ragSearchTimeoutSeconds", 10L);
+        // 上下文压缩参数与 application.yml 默认值保持一致
+        ReflectionTestUtils.setField(chatService, "contextWindow", 10);
+        ReflectionTestUtils.setField(chatService, "contextThreshold", 14);
+        ReflectionTestUtils.setField(chatService, "summaryMaxChars", 600);
     }
 
     // 打桩 ChatClient 调用链，返回指定的 AI 响应流
@@ -301,14 +307,14 @@ class ChatServiceTest {
     }
 
     @Test
-    void 构建消息历史时逆序转换并跳过空内容() {
+    void 构建消息历史时按正序转换并跳过空内容() {
         when(sessionMapper.selectById(11L)).thenReturn(ownedSession(11L, 1L));
         when(ragSearchService.searchWithMetadata(anyString(), eq(5))).thenReturn(new ArrayList<>());
-        // mapper 返回的是按时间倒序的历史（含一条空内容消息）
-        ChatMessage m1 = history("assistant", "回复2");
-        ChatMessage m2 = history("user", null);
-        ChatMessage m3 = history("assistant", "回复1");
-        ChatMessage m4 = history("user", "提问1");
+        // mapper 按 ID 正序返回历史（含一条空内容消息）
+        ChatMessage m1 = history("user", "提问1");
+        ChatMessage m2 = history("assistant", "回复1");
+        ChatMessage m3 = history("user", null);
+        ChatMessage m4 = history("assistant", "回复2");
         when(messageMapper.selectList(any())).thenReturn(new ArrayList<>(List.of(m1, m2, m3, m4)));
         stubChatClient(Flux.just(chunk("ok")));
 
@@ -527,11 +533,78 @@ class ChatServiceTest {
         verify(sessionMapper, never()).updateById(any());
     }
 
+    @Test
+    void 历史超过阈值时压缩较早消息并保留最近窗口() {
+        when(sessionMapper.selectById(20L)).thenReturn(ownedSession(20L, 1L));
+        when(ragSearchService.searchWithMetadata(anyString(), eq(5))).thenReturn(new ArrayList<>());
+        when(messageMapper.selectList(any())).thenReturn(longHistory(15));
+        ChatClient.CallResponseSpec callSpec = mock(ChatClient.CallResponseSpec.class);
+        when(requestSpec.user(anyString())).thenReturn(requestSpec);
+        when(requestSpec.call()).thenReturn(callSpec);
+        when(callSpec.content()).thenReturn("前期对话摘要");
+        stubChatClient(Flux.just(chunk("ok")));
+
+        chatService.sendMessageStream(1L, 20L, "最新问题").collectList().block();
+
+        ArgumentCaptor<List<Message>> captor = ArgumentCaptor.forClass(List.class);
+        verify(requestSpec).messages(captor.capture());
+        List<Message> messages = captor.getValue();
+        // 摘要系统消息 + 最近 10 条历史 + 当前问题
+        assertEquals(12, messages.size());
+        assertInstanceOf(SystemMessage.class, messages.get(0));
+        assertTrue(messages.get(0).getText().contains("前期对话摘要"));
+        // 第 1~5 条被压缩，最近窗口从第 6 条开始
+        assertEquals("消息6", messages.get(1).getText());
+        assertTrue(messages.get(11).getText().contains("最新问题"));
+
+        // 摘要与边界写回会话，下次只加载边界之后的消息
+        ArgumentCaptor<ChatSession> sessionCaptor = ArgumentCaptor.forClass(ChatSession.class);
+        verify(sessionMapper).updateById(sessionCaptor.capture());
+        assertEquals(5L, sessionCaptor.getValue().getSummaryUntilId());
+        assertEquals("前期对话摘要", sessionCaptor.getValue().getContextSummary());
+    }
+
+    @Test
+    void 压缩失败时退回最近窗口且不影响回答() {
+        when(sessionMapper.selectById(21L)).thenReturn(ownedSession(21L, 1L));
+        when(ragSearchService.searchWithMetadata(anyString(), eq(5))).thenReturn(new ArrayList<>());
+        when(messageMapper.selectList(any())).thenReturn(longHistory(15));
+        ChatClient.CallResponseSpec callSpec = mock(ChatClient.CallResponseSpec.class);
+        when(requestSpec.user(anyString())).thenReturn(requestSpec);
+        when(requestSpec.call()).thenReturn(callSpec);
+        when(callSpec.content()).thenThrow(new IllegalStateException("摘要服务不可用"));
+        stubChatClient(Flux.just(chunk("仍然回答")));
+
+        List<ServerSentEvent<String>> events = chatService
+                .sendMessageStream(1L, 21L, "最新问题").collectList().block();
+
+        assertTrue(joinContent(events).contains("仍然回答"));
+        ArgumentCaptor<List<Message>> captor = ArgumentCaptor.forClass(List.class);
+        verify(requestSpec).messages(captor.capture());
+        List<Message> messages = captor.getValue();
+        // 压缩失败时不注入摘要，只保留最近 10 条 + 当前问题
+        assertEquals(11, messages.size());
+        assertFalse(messages.get(0) instanceof SystemMessage);
+        // 边界未推进，后续请求会再次尝试压缩
+        verify(sessionMapper, never()).updateById(any(ChatSession.class));
+    }
+
     private static ChatMessage history(String role, String content) {
         ChatMessage msg = new ChatMessage();
         msg.setRole(role);
         msg.setContent(content);
         return msg;
+    }
+
+    // 构造指定条数的历史消息，ID 从 1 递增
+    private static List<ChatMessage> longHistory(int count) {
+        List<ChatMessage> messages = new ArrayList<>();
+        for (int i = 1; i <= count; i++) {
+            ChatMessage msg = history(i % 2 == 1 ? "user" : "assistant", "消息" + i);
+            msg.setId((long) i);
+            messages.add(msg);
+        }
+        return messages;
     }
 
     private static ChatSession ownedSession(Long id, Long userId) {

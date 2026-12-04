@@ -137,7 +137,16 @@ public class RagIngestionService {
         jdbcTemplate.batchUpdate(
                 "INSERT INTO rag_chunk "
                         + "(chunk_id, source_type, source_id, title, category, content, search_text) "
-                        + "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                        + "VALUES (?, ?, ?, ?, ?, ?, ?) "
+                        // 同一文档可能被启动补缺与手动同步并发重建：两个事务都先删后插时，
+                        // 后提交的一方会撞主键。改成 upsert 后重复重建天然幂等。
+                        + "ON CONFLICT (chunk_id) DO UPDATE SET "
+                        + "source_type = EXCLUDED.source_type, "
+                        + "source_id = EXCLUDED.source_id, "
+                        + "title = EXCLUDED.title, "
+                        + "category = EXCLUDED.category, "
+                        + "content = EXCLUDED.content, "
+                        + "search_text = EXCLUDED.search_text",
                 new BatchPreparedStatementSetter() {
                     @Override
                     public void setValues(PreparedStatement ps, int index) throws SQLException {

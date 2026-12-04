@@ -3,6 +3,7 @@ package com.afs.module.chat.entity;
 import com.baomidou.mybatisplus.annotation.IdType;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import lombok.Data;
 import java.time.LocalDateTime;
 
@@ -29,4 +30,12 @@ public class ChatSession {
 
     /** 会话创建时间 */
     private LocalDateTime createTime;
+
+    /** 较早对话的压缩摘要，超过阈值后由系统生成（内部提示词上下文，不返回给前端） */
+    @JsonIgnore
+    private String contextSummary;
+
+    /** 摘要已覆盖的最后一条消息 ID（内部状态，不返回给前端） */
+    @JsonIgnore
+    private Long summaryUntilId;
 }

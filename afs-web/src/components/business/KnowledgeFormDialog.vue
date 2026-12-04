@@ -20,8 +20,15 @@
     </el-form>
     <template #footer>
       <el-button @click="$emit('update:visible', false)">取消</el-button>
+      <el-button
+        v-if="isAdmin && !isEdit"
+        :loading="submitting"
+        @click="$emit('submit-audit', draft)"
+      >
+        提交审核
+      </el-button>
       <el-button type="primary" :loading="submitting" @click="$emit('submit', draft)">
-        {{ isAdmin ? '确定' : '提交审核' }}
+        {{ isEdit ? '保存' : (isAdmin ? '直接发布' : '提交审核') }}
       </el-button>
     </template>
   </el-dialog>
@@ -39,7 +46,7 @@ const props = defineProps({
   categoryOptions: { type: Array, default: () => [] }
 })
 
-defineEmits(['update:visible', 'submit'])
+defineEmits(['update:visible', 'submit', 'submit-audit'])
 
 // 本地草稿：打开对话框时从 props.form 拷贝，提交时整体 emit，避免直接修改 props
 const draft = ref({ ...props.form })

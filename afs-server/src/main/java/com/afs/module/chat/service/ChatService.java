@@ -17,6 +17,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.Message;
+import org.springframework.ai.chat.messages.SystemMessage;
 import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.codec.ServerSentEvent;
@@ -73,6 +74,18 @@ public class ChatService {
     /** 检索最长等待秒数：超过后直接降级为纯模型回答，避免外部接口抖动把首字拖到分钟级 */
     @Value("${rag.search-timeout-seconds:10}")
     private long ragSearchTimeoutSeconds;
+
+    /** 上下文压缩后保留的最近消息条数（完整送入模型） */
+    @Value("${chat.context.window:10}")
+    private int contextWindow;
+
+    /** 未摘要消息超过该条数时触发压缩 */
+    @Value("${chat.context.threshold:14}")
+    private int contextThreshold;
+
+    /** 滚动摘要的最大字符数，防止摘要本身膨胀 */
+    @Value("${chat.context.summary-max-chars:600}")
+    private int summaryMaxChars;
 
     /** 模型不可用时，降级回答最多摘录的知识条目数（只给最高分一条，避免半成品答案被当成完整回答） */
     private static final int MAX_EXCERPT_SOURCES = 1;
@@ -486,28 +499,43 @@ public class ChatService {
     }
 
     /**
-     * 根据会话ID构建消息历史列表
+     * 根据会话ID构建对话历史。
+     *
+     * <p>只加载尚未摘要的消息；超过阈值时把较早对话压缩成滚动摘要，
+     * 摘要之后仅保留最近 {@code chat.context.window} 条完整消息，
+     * 避免长会话把全部历史塞进提示词导致首 token 变慢和 token 成本失控。</p>
      *
      * @param sessionId 会话ID
-     * @return 消息列表（UserMessage和AssistantMessage交替）
+     * @return 摘要系统消息 + 最近历史消息；当前用户消息由调用方追加
      */
     private List<Message> buildMessages(Long sessionId) {
+        ChatSession session = sessionMapper.selectById(sessionId);
+        String summary = session == null ? null : session.getContextSummary();
+        Long summaryUntilId = session == null ? null : session.getSummaryUntilId();
+
+        List<ChatMessage> pending = loadUnsummarizedMessages(sessionId, summaryUntilId);
+        List<ChatMessage> recent = pending;
+
+        if (pending.size() > contextThreshold) {
+            int keepFrom = pending.size() - Math.max(0, contextWindow);
+            List<ChatMessage> older = pending.subList(0, keepFrom);
+            recent = new ArrayList<>(pending.subList(keepFrom, pending.size()));
+            String compressed = summarizeConversation(summary, older);
+            if (compressed != null) {
+                summary = compressed;
+                Long boundary = lastMessageId(older);
+                if (boundary != null) {
+                    saveSessionSummary(sessionId, compressed, boundary);
+                }
+            }
+        }
+
         List<Message> messages = new ArrayList<>();
-
-        // 只取最近10条历史，避免长会话导致 prompt 膨胀、首 token 变慢
-        List<ChatMessage> history = messageMapper.selectList(
-                new QueryWrapper<ChatMessage>()
-                        .eq("session_id", sessionId)
-                        .orderByDesc("create_time")
-                        .last("LIMIT 10")
-        );
-
-        // 反转最近十条历史消息，保证最近十条按语义顺序，由前到后的对话
-        Collections.reverse(history);
-
-        // 将数据库消息转换为AI消息格式
-        for (ChatMessage msg : history) {
-            if (msg.getContent() == null) {
+        if (summary != null && !summary.isBlank()) {
+            messages.add(new SystemMessage(PromptTemplates.conversationSummary(summary)));
+        }
+        for (ChatMessage msg : recent) {
+            if (msg.getContent() == null || msg.getContent().isBlank()) {
                 continue;
             }
             if ("user".equals(msg.getRole())) {
@@ -517,6 +545,79 @@ public class ChatService {
             }
         }
         return messages;
+    }
+
+    /**
+     * 加载摘要边界之后的全部消息，按 ID 正序保证多轮顺序稳定。
+     */
+    private List<ChatMessage> loadUnsummarizedMessages(Long sessionId, Long summaryUntilId) {
+        QueryWrapper<ChatMessage> query = new QueryWrapper<ChatMessage>()
+                .eq("session_id", sessionId)
+                .orderByAsc("id");
+        if (summaryUntilId != null && summaryUntilId > 0) {
+            query.gt("id", summaryUntilId);
+        }
+        List<ChatMessage> messages = messageMapper.selectList(query);
+        return messages == null ? new ArrayList<>() : messages;
+    }
+
+    /**
+     * 调用模型生成滚动摘要；失败时返回 null，由调用方退回最近窗口。
+     */
+    private String summarizeConversation(String existingSummary, List<ChatMessage> older) {
+        StringBuilder transcript = new StringBuilder();
+        for (ChatMessage msg : older) {
+            if (msg.getContent() == null || msg.getContent().isBlank()) {
+                continue;
+            }
+            transcript.append("user".equals(msg.getRole()) ? "用户：" : "助手：")
+                    .append(msg.getContent())
+                    .append('\n');
+        }
+        if (transcript.length() == 0) {
+            return existingSummary;
+        }
+        try {
+            String summary = chatClient.prompt()
+                    .user(PromptTemplates.summaryRequest(existingSummary, transcript.toString(), summaryMaxChars))
+                    .call()
+                    .content();
+            if (summary == null || summary.isBlank()) {
+                log.warn("会话上下文压缩返回空内容，本次保留最近 {} 条消息", contextWindow);
+                return null;
+            }
+            String normalized = summary.trim();
+            return normalized.length() > summaryMaxChars
+                    ? normalized.substring(0, summaryMaxChars)
+                    : normalized;
+        } catch (Exception e) {
+            log.warn("会话上下文压缩失败，本次仅保留最近 {} 条消息", contextWindow, e);
+            return null;
+        }
+    }
+
+    /**
+     * 取消息列表最后一条有效 ID，作为新的摘要边界。
+     */
+    private Long lastMessageId(List<ChatMessage> messages) {
+        for (int i = messages.size() - 1; i >= 0; i--) {
+            Long id = messages.get(i).getId();
+            if (id != null) {
+                return id;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * 保存滚动摘要与摘要边界；只更新这两个字段，避免覆盖会话其他属性。
+     */
+    private void saveSessionSummary(Long sessionId, String summary, Long boundary) {
+        ChatSession update = new ChatSession();
+        update.setId(sessionId);
+        update.setContextSummary(summary);
+        update.setSummaryUntilId(boundary);
+        sessionMapper.updateById(update);
     }
 
     /**

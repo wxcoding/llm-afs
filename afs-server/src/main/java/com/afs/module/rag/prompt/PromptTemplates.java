@@ -28,6 +28,23 @@ public final class PromptTemplates {
 
             用户问题：%s""";
 
+    /** 会话摘要注入模板：参数为摘要正文 */
+    private static final String SUMMARY_CONTEXT = """
+            以下是你与用户之前对话的压缩摘要，请把它作为已知上下文继续对话；摘要可能不完整，不要编造摘要中没有的事实。
+
+            历史对话摘要：
+            %s""";
+
+    /** 会话摘要生成模板：参数依次为最大字数、已有摘要、新增对话 */
+    private static final String SUMMARY_REQUEST = """
+            你是对话摘要助手。请把下面的历史对话压缩成不超过 %d 字的摘要。
+            要求：保留用户身份与诉求、已确认的事实、关键结论和待解决的问题；不要编造、不要添加分析、不要使用 markdown 格式。
+            已有摘要（可能为空）：
+            %s
+
+            新增历史对话：
+            %s""";
+
     private PromptTemplates() {
     }
 
@@ -43,5 +60,28 @@ public final class PromptTemplates {
             return WITH_CONTEXT.formatted(context, userContent);
         }
         return WITHOUT_CONTEXT.formatted(userContent);
+    }
+
+    /**
+     * 构建注入到对话历史的摘要说明。
+     *
+     * @param summary 历史对话摘要
+     * @return 可直接作为系统消息的文本
+     */
+    public static String conversationSummary(String summary) {
+        return SUMMARY_CONTEXT.formatted(summary);
+    }
+
+    /**
+     * 构建会话摘要请求。
+     *
+     * @param existingSummary 已有摘要，可为空
+     * @param transcript      新增历史对话文本
+     * @param maxChars        摘要最大字符数
+     * @return 摘要生成提示词
+     */
+    public static String summaryRequest(String existingSummary, String transcript, int maxChars) {
+        String previous = existingSummary == null || existingSummary.isBlank() ? "（无）" : existingSummary;
+        return SUMMARY_REQUEST.formatted(maxChars, previous, transcript);
     }
 }

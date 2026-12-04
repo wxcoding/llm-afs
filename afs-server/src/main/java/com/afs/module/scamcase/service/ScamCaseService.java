@@ -206,7 +206,9 @@ public class ScamCaseService {
         List<ScamCase> allCases = scamCaseMapper.selectList(new QueryWrapper<>());
         int dispatched = 0;
         for (ScamCase c : allCases) {
-            if (c.getContent() != null && !c.getContent().isBlank() && !indexedIds.contains(c.getId())) {
+            boolean failed = VectorStatus.FAILED.getCode().equals(c.getVectorStatus());
+            boolean missing = !indexedIds.contains(c.getId());
+            if (c.getContent() != null && !c.getContent().isBlank() && (missing || failed)) {
                 ragIngestionDispatcher.dispatchScamCaseUpsert(c.getId());
                 dispatched++;
             }

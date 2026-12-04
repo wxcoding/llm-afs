@@ -1,6 +1,7 @@
 package com.afs.module.scamcase.service;
 
 import com.afs.exception.BusinessException;
+import com.afs.enums.VectorStatus;
 import com.afs.module.rag.ingestion.RagIngestionDispatcher;
 import com.afs.module.rag.ingestion.RagIngestionService;
 import com.afs.module.scamcase.entity.ScamCase;
@@ -182,6 +183,20 @@ class ScamCaseServiceTest {
         verify(ragIngestionDispatcher).dispatchScamCaseUpsert(2L);
         verify(ragIngestionDispatcher, never()).dispatchScamCaseUpsert(1L);
         verify(ragIngestionDispatcher, never()).dispatchScamCaseUpsert(3L);
+    }
+
+    // 上次失败的案例即使已有切片也要重试
+    @Test
+    void syncMissingToVectorStoreRetriesFailedCasesEvenIfIndexed() {
+        ScamCase failed = buildCase(4L, "索引失败");
+        failed.setVectorStatus(VectorStatus.FAILED.getCode());
+        when(ragIngestionService.listIndexedSourceIds("scamcase")).thenReturn(Set.of(4L));
+        when(scamCaseMapper.selectList(any())).thenReturn(List.of(failed));
+
+        int dispatched = scamCaseService.syncMissingToVectorStore();
+
+        assertEquals(1, dispatched);
+        verify(ragIngestionDispatcher).dispatchScamCaseUpsert(4L);
     }
 
     private ScamCase buildCase(Long id, String title) {

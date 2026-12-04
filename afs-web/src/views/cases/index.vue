@@ -40,7 +40,7 @@
         </el-select>
       </template>
       <template #right>
-        <el-button v-if="isAdmin" type="primary" :icon="Plus" @click="showAddDialog">新增案例</el-button>
+        <el-button type="primary" :icon="Plus" @click="showAddDialog">新增案例</el-button>
       </template>
     </FilterBar>
 
@@ -176,7 +176,12 @@
       </el-form>
       <template #footer>
         <el-button @click="formVisible = false">取消</el-button>
-        <el-button type="primary" :loading="submitting" @click="handleSubmit">确定</el-button>
+        <el-button v-if="isAdmin && !isEdit" :loading="submitting" @click="handleSubmitAudit">
+          提交审核
+        </el-button>
+        <el-button type="primary" :loading="submitting" @click="handleSubmit">
+          {{ isEdit ? '保存' : (isAdmin ? '直接发布' : '提交审核') }}
+        </el-button>
       </template>
     </el-dialog>
   </div>
@@ -188,7 +193,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus, Phone, Connection, ChatDotRound, TrendCharts, WarningFilled, Clock, Edit, Delete } from '@element-plus/icons-vue'
 import { storeToRefs } from 'pinia'
-import { getAllCases, getCasesByType, addCase, updateCase, deleteCase, getVectorStatusStats } from '@/api/cases'
+import { getAllCases, getCasesByType, addCase, updateCase, deleteCase, getVectorStatusStats, submitCaseAudit } from '@/api/cases'
 import { semanticSearch } from '@/api/knowledge'
 import { useUserStore } from '@/stores/user'
 import FilterBar from '@/components/common/FilterBar.vue'
@@ -196,8 +201,9 @@ import PageHeader from '@/components/common/PageHeader.vue'
 import SemanticResultList from '@/components/business/SemanticResultList.vue'
 import { getVectorStatusPresentation } from '@/utils/vectorStatus'
 
-// 仅管理员可见案例增删改操作
-const { isAdmin } = storeToRefs(useUserStore())
+// 管理员可直接发布；普通用户新增走审核
+const userStore = useUserStore()
+const { isAdmin } = storeToRefs(userStore)
 
 const route = useRoute()
 const router = useRouter()
@@ -423,22 +429,58 @@ const showEditDialog = (c) => {
   formVisible.value = true
 }
 
-const handleSubmit = async () => {
+const validateForm = () => {
   if (!form.value.title || !form.value.type || !form.value.content) {
     ElMessage.warning('请填写完整信息')
-    return
+    return false
   }
+  return true
+}
+
+// 提交审核：普通用户新增、管理员主动送审都走这里
+const submitAudit = async () => {
+  await submitCaseAudit({
+    caseId: null,
+    title: form.value.title,
+    type: form.value.type,
+    content: form.value.content,
+    tips: form.value.tips,
+    submitUserId: userStore.userId
+  })
+  ElMessage.success('已提交审核，等待管理员审批')
+  formVisible.value = false
+  loadCases()
+}
+
+const handleSubmitAudit = async () => {
+  if (!validateForm()) return
   submitting.value = true
   try {
-    if (isEdit.value) {
+    await submitAudit()
+  } catch (e) {
+    // 拦截器已统一提示错误
+  } finally {
+    submitting.value = false
+  }
+}
+
+const handleSubmit = async () => {
+  if (!validateForm()) return
+  submitting.value = true
+  try {
+    if (!isAdmin.value) {
+      await submitAudit()
+    } else if (isEdit.value) {
       await updateCase(form.value.id, form.value)
       ElMessage.success('更新成功')
+      formVisible.value = false
+      loadCases()
     } else {
       await addCase(form.value)
       ElMessage.success('添加成功')
+      formVisible.value = false
+      loadCases()
     }
-    formVisible.value = false
-    loadCases()
   } catch (e) {
     // 拦截器已统一提示错误
   } finally {

@@ -103,6 +103,16 @@ class RagIngestionServiceTest {
         verify(ps).setString(7, expectedSearchText);
     }
 
+    // 全文索引写入使用 upsert：并发重建同一文档时不会因主键冲突失败
+    @Test
+    void fullTextIndexUsesUpsertToTolerateConcurrentReindex() {
+        service.addKnowledgeDocument(1L, "防骗指南", "prevention", "警惕冒充客服诈骗");
+
+        ArgumentCaptor<String> sqlCaptor = ArgumentCaptor.forClass(String.class);
+        verify(jdbcTemplate).batchUpdate(sqlCaptor.capture(), any(BatchPreparedStatementSetter.class));
+        assertTrue(sqlCaptor.getValue().contains("ON CONFLICT (chunk_id) DO UPDATE"));
+    }
+
     // 诈骗案例文档入库：正文由案例经过与防范提示拼接，元数据带 caseType
     @Test
     void addScamCaseDocumentConcatenatesContentAndTips() {

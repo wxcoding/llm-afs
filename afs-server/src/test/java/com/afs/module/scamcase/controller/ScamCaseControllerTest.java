@@ -138,11 +138,37 @@ class ScamCaseControllerTest {
         verify(scamCaseService).deleteCase(1L);
     }
 
+    // 普通用户只能看到已发布案例，待审核内容不进入列表
+    @Test
+    void getCasesHidesNonActiveFromNormalUser() throws Exception {
+        ScamCase pending = buildCase(3L, "待审核案例");
+        pending.setStatus("PENDING_REVIEW");
+        when(scamCaseService.getAllCases()).thenReturn(List.of(buildCase(1L, "案例A"), pending));
+
+        mockMvc.perform(get("/api/cases"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(1))
+                .andExpect(jsonPath("$.data[0].title").value("案例A"));
+    }
+
+    // 管理员可以看到全部状态，便于管理待审核/已拒绝案例
+    @Test
+    void getCasesReturnsAllForAdmin() throws Exception {
+        ScamCase pending = buildCase(3L, "待审核案例");
+        pending.setStatus("PENDING_REVIEW");
+        when(scamCaseService.getAllCases()).thenReturn(List.of(buildCase(1L, "案例A"), pending));
+
+        mockMvc.perform(get("/api/cases").requestAttr("role", "admin"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(2));
+    }
+
     private ScamCase buildCase(Long id, String title) {
         ScamCase scamCase = new ScamCase();
         scamCase.setId(id);
         scamCase.setTitle(title);
         scamCase.setType("电信诈骗");
+        scamCase.setStatus("ACTIVE");
         return scamCase;
     }
 }

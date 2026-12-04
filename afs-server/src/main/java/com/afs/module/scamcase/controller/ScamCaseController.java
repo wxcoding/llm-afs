@@ -2,13 +2,16 @@ package com.afs.module.scamcase.controller;
 
 import com.afs.common.annotation.RequireRole;
 import com.afs.common.Result;
+import com.afs.common.constant.Roles;
 import com.afs.module.knowledge.service.KnowledgeService;
 import com.afs.module.scamcase.entity.CaseAudit;
 import com.afs.module.scamcase.entity.ScamCase;
 import com.afs.module.scamcase.service.ScamCaseService;
+import com.afs.security.AuthInterceptor;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
 
@@ -46,12 +49,20 @@ public class ScamCaseController {
     @Operation(summary = "获取案例列表", description = "支持按案例类型筛选，如'电信诈骗'、'网络诈骗'等")
     @GetMapping
     public Result<List<ScamCase>> getCases(
-            @Parameter(description = "案例类型") @RequestParam(required = false) String type) {
+            @Parameter(description = "案例类型") @RequestParam(required = false) String type,
+            HttpServletRequest request) {
+        boolean admin = Roles.ADMIN.equals(request.getAttribute(AuthInterceptor.ROLE_ATTRIBUTE));
         List<ScamCase> cases;
         if (type != null && !type.isEmpty()) {
             cases = scamCaseService.getCasesByType(type);
         } else {
             cases = scamCaseService.getAllCases();
+        }
+        // 待审核/已拒绝的案例只对管理员可见，避免普通用户把未发布内容当成正式案例
+        if (!admin) {
+            cases = cases.stream()
+                    .filter(c -> "ACTIVE".equals(c.getStatus()))
+                    .toList();
         }
         return Result.success(cases);
     }

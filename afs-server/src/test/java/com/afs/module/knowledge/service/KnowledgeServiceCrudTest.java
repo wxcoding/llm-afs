@@ -1,6 +1,7 @@
 package com.afs.module.knowledge.service;
 
 import com.afs.enums.KnowledgeStatus;
+import com.afs.enums.VectorStatus;
 import com.afs.exception.BusinessException;
 import com.afs.module.knowledge.entity.Knowledge;
 import com.afs.module.knowledge.entity.KnowledgeTagRelation;
@@ -320,6 +321,23 @@ class KnowledgeServiceCrudTest {
 
         assertEquals(1, dispatched);
         verify(ragIngestionDispatcher, times(1)).dispatchKnowledgeUpsert(22L);
+    }
+
+    // 上次失败的知识即使 rag_chunk 已有切片也要重试，把失败状态修正为成功
+    @Test
+    void syncPendingToVectorStore_retriesFailedEvenIfIndexed() {
+        when(ragIngestionService.listIndexedSourceIds("knowledge")).thenReturn(Set.of(31L));
+        Knowledge failed = new Knowledge();
+        failed.setId(31L);
+        failed.setStatus(KnowledgeStatus.ACTIVE.getCode());
+        failed.setContent("content");
+        failed.setVectorStatus(VectorStatus.FAILED.getCode());
+        when(knowledgeMapper.selectList(any())).thenReturn(List.of(failed));
+
+        int dispatched = knowledgeService.syncPendingToVectorStore();
+
+        assertEquals(1, dispatched);
+        verify(ragIngestionDispatcher).dispatchKnowledgeUpsert(31L);
     }
 
     // 更新时将 DTO 字段拷贝到已存在的实体上（通过捕获参数验证）
