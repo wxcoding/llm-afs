@@ -360,6 +360,20 @@ const statusGroups = [
   }
 ]
 
+// 语义检索（composable）——cases 不绑定 onKeywordSwitch（关键词模式靠本地 computed 自动过滤）
+// 注意：必须在 filteredCases 前声明，否则 filteredCases computed 内引用 searchKeyword 会报 TDZ
+const {
+  searchMode,
+  searchKeyword,
+  semanticResults,
+  semanticSearched,
+  handleSearch,
+  handleSearchModeChange,
+  handleSearchClear
+} = useSemanticSearch({
+  fetcher: (kw) => semanticSearch(kw, 10, 'scamcase', selectedType.value || undefined)
+})
+
 const filteredCases = computed(() => {
   const kw = searchKeyword.value?.trim()
   const status = statusFilter.value
@@ -379,18 +393,17 @@ const filteredCases = computed(() => {
 // 前端分页（composable）
 const { currentPage, pageSize, pagedList } = useListPagination(filteredCases)
 
-// 语义检索（composable）——cases 不绑定 onKeywordSwitch（关键词模式靠本地 computed 自动过滤）
-const {
-  searchMode,
-  searchKeyword,
-  semanticResults,
-  semanticSearched,
-  handleSearch,
-  handleSearchModeChange,
-  handleSearchClear
-} = useSemanticSearch({
-  fetcher: (kw) => semanticSearch(kw, 10, 'scamcase', selectedType.value || undefined)
-})
+const loadVectorStats = async () => {
+  if (!isAdmin.value) return
+  try {
+    const res = await getVectorStatusStats()
+    if (res.success) {
+      vectorStats.value = res.data || { pending: 0, processing: 0, success: 0, failed: 0 }
+    }
+  } catch (e) {
+    // 静默失败，不影响主流程
+  }
+}
 
 const vectorPolling = useVectorStatusPolling({
   mode: 'cases',
@@ -417,18 +430,6 @@ const loadCases = async () => {
     }
   } finally {
     loading.value = false
-  }
-}
-
-const loadVectorStats = async () => {
-  if (!isAdmin.value) return
-  try {
-    const res = await getVectorStatusStats()
-    if (res.success) {
-      vectorStats.value = res.data || { pending: 0, processing: 0, success: 0, failed: 0 }
-    }
-  } catch (e) {
-    // 静默失败，不影响主流程
   }
 }
 
