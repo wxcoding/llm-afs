@@ -120,12 +120,14 @@ public class ScamCaseService {
     }
 
     /**
-     * 删除案例：先删除向量索引，再删除数据库记录
+     * 删除案例：同事务清理向量索引 → 审核记录 → 业务行
      *
      * @param id 案例 ID
      */
+    @Transactional
     public void deleteCase(Long id) {
         ragIngestionService.deleteScamCaseDocument(id);
+        caseAuditMapper.delete(new QueryWrapper<CaseAudit>().eq("case_id", id));
         scamCaseMapper.deleteById(id);
     }
 
@@ -203,7 +205,8 @@ public class ScamCaseService {
      */
     public int syncMissingToVectorStore() {
         Set<Long> indexedIds = ragIngestionService.listIndexedSourceIds("scamcase");
-        List<ScamCase> allCases = scamCaseMapper.selectList(new QueryWrapper<>());
+        List<ScamCase> allCases = scamCaseMapper.selectList(
+                new QueryWrapper<ScamCase>().eq("status", "ACTIVE"));
         int dispatched = 0;
         for (ScamCase c : allCases) {
             boolean failed = VectorStatus.FAILED.getCode().equals(c.getVectorStatus());
@@ -260,8 +263,11 @@ public class ScamCaseService {
     public CaseAudit submitForAudit(Long caseId, String title, String type,
                                      String content, String tips, Long submitUserId) {
         if (caseId != null) {
-            // 已有案例：只读取存在性，不改动原记录状态与索引
-            scamCaseMapper.selectById(caseId);
+            // 已有案例：校验存在性，不存在则抛 404；不改动原记录状态与索引
+            ScamCase existing = scamCaseMapper.selectById(caseId);
+            if (existing == null) {
+                throw BusinessException.notFound("案例不存在");
+            }
         } else {
             // 新增案例：直接创建待审核状态的记录
             ScamCase scamCase = new ScamCase();
@@ -318,6 +324,11 @@ public class ScamCaseService {
             throw BusinessException.badRequest("审核记录已处理");
         }
 
+        // 前置校验关联案例存在，防止孤儿审核记录被假"审批成功"
+        if (audit.getCaseId() == null || scamCaseMapper.selectById(audit.getCaseId()) == null) {
+            throw BusinessException.notFound("案例不存在");
+        }
+
         // 更新审核记录
         audit.setAuditStatus("approved");
         audit.setAuditUserId(auditUserId);
@@ -358,6 +369,11 @@ public class ScamCaseService {
         }
         if (!"pending".equals(audit.getAuditStatus())) {
             throw BusinessException.badRequest("审核记录已处理");
+        }
+
+        // 前置校验关联案例存在，防止孤儿审核记录被假"审批拒绝"
+        if (audit.getCaseId() == null || scamCaseMapper.selectById(audit.getCaseId()) == null) {
+            throw BusinessException.notFound("案例不存在");
         }
 
         // 更新审核记录

@@ -230,17 +230,17 @@ class KnowledgeServiceVersionAuditTest {
         verify(auditMapper).insert(any(KnowledgeAudit.class));
     }
 
-    // 提交审核：knowledgeId 对应知识不存在时跳过更新，仍创建审核记录
+    // 提交审核：knowledgeId 对应知识不存在时抛 404，不创建孤儿审核记录
     @Test
-    void submitForAudit_knowledgeMissing_stillCreatesAudit() {
+    void submitForAudit_knowledgeMissing_throwsNotFound() {
         when(knowledgeMapper.selectById(3L)).thenReturn(null);
 
-        knowledgeService.submitForAudit(3L, "标题", "内容", "分类", 7L);
+        BusinessException exception = assertThrows(BusinessException.class,
+                () -> knowledgeService.submitForAudit(3L, "标题", "内容", "分类", 7L));
 
-        verify(knowledgeMapper, never()).updateById(any(Knowledge.class));
-        ArgumentCaptor<KnowledgeAudit> captor = ArgumentCaptor.forClass(KnowledgeAudit.class);
-        verify(auditMapper).insert(captor.capture());
-        assertEquals(3L, captor.getValue().getKnowledgeId());
+        assertEquals(HttpStatus.NOT_FOUND, exception.getStatus());
+        assertEquals("知识不存在", exception.getMessage());
+        verify(auditMapper, never()).insert(any(KnowledgeAudit.class));
         verifyNoInteractions(ragIngestionService, ragIngestionDispatcher);
     }
 

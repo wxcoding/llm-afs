@@ -716,8 +716,11 @@ public class KnowledgeService {
     @Transactional
     public KnowledgeAudit submitForAudit(Long knowledgeId, String title, String content, String category, Long submitUserId) {
         if (knowledgeId != null) {
-            // 已有知识：只读取存在性（缺失时仍创建审核记录，便于后续补录），不改动原记录状态与索引
-            knowledgeMapper.selectById(knowledgeId);
+            // 已有知识：校验存在性，不存在则抛 404；不改动原记录状态与索引
+            Knowledge existing = knowledgeMapper.selectById(knowledgeId);
+            if (existing == null) {
+                throw BusinessException.notFound("知识不存在");
+            }
         } else {
             // 新增知识，直接创建待审核状态的记录
             Knowledge knowledge = new Knowledge();

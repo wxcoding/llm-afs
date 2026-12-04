@@ -8,8 +8,10 @@ import com.afs.module.scamcase.entity.CaseAudit;
 import com.afs.module.scamcase.entity.ScamCase;
 import com.afs.module.scamcase.mapper.CaseAuditMapper;
 import com.afs.module.scamcase.mapper.ScamCaseMapper;
+import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -144,12 +146,16 @@ class ScamCaseServiceTest {
         verify(ragIngestionDispatcher).dispatchScamCaseUpsert(8L);
     }
 
-    // 删除案例：先删向量文档再删数据库记录
+    // 删除案例：同事务清理向量索引 → 审核记录 → 业务行
     @Test
-    void deleteCaseRemovesVectorAndRow() {
+    void deleteCaseRemovesVectorAuditAndRow() {
         scamCaseService.deleteCase(3L);
 
         verify(ragIngestionService).deleteScamCaseDocument(3L);
+        // 同事务清理 case_audit 关联记录
+        ArgumentCaptor<QueryWrapper<CaseAudit>> captor = ArgumentCaptor.forClass(QueryWrapper.class);
+        verify(caseAuditMapper).delete(captor.capture());
+        assertTrue(captor.getValue().getSqlSegment().contains("case_id"));
         verify(scamCaseMapper).deleteById(3L);
     }
 
@@ -205,6 +211,22 @@ class ScamCaseServiceTest {
         verify(ragIngestionDispatcher).dispatchScamCaseUpsert(4L);
     }
 
+    // 向量补缺查询必须携带 status=ACTIVE 过滤，非 ACTIVE 案例不进入向量化流程
+    @Test
+    void syncMissingToVectorStore_filtersByActiveStatus() {
+        when(ragIngestionService.listIndexedSourceIds("scamcase")).thenReturn(Set.of());
+
+        scamCaseService.syncMissingToVectorStore();
+
+        ArgumentCaptor<QueryWrapper<ScamCase>> captor = ArgumentCaptor.forClass(QueryWrapper.class);
+        verify(scamCaseMapper).selectList(captor.capture());
+        String sqlSegment = captor.getValue().getSqlSegment();
+        assertTrue(sqlSegment.contains("status"), "过滤条件必须包含 status 列");
+        var params = captor.getValue().getParamNameValuePairs();
+        assertTrue(params.values().stream().anyMatch(v -> "ACTIVE".equals(v)),
+                "过滤条件必须包含 status = ACTIVE");
+    }
+
     // ==================== 审核流程 ====================
 
     // 提交审核（新增）：创建 PENDING_REVIEW 案例并插入 pending 审核记录
@@ -232,6 +254,19 @@ class ScamCaseServiceTest {
         verify(scamCaseMapper, never()).updateById(any(ScamCase.class));
         verify(ragIngestionService, never()).deleteScamCaseDocument(any());
         verify(caseAuditMapper).insert(any(CaseAudit.class));
+    }
+
+    // 提交审核：caseId 对应案例不存在时抛 404，不创建孤儿审核记录
+    @Test
+    void submitForAudit_caseMissing_throwsNotFound() {
+        when(scamCaseMapper.selectById(99L)).thenReturn(null);
+
+        BusinessException exception = assertThrows(BusinessException.class,
+                () -> scamCaseService.submitForAudit(99L, "标题", "电信诈骗", "内容", null, 7L));
+
+        assertEquals(HttpStatus.NOT_FOUND, exception.getStatus());
+        assertEquals("案例不存在", exception.getMessage());
+        verify(caseAuditMapper, never()).insert(any(CaseAudit.class));
     }
 
     // 审核通过：非 pending 状态抛 400 重复审批
@@ -298,6 +333,41 @@ class ScamCaseServiceTest {
         verify(caseAuditMapper).updateById(audit);
         verify(scamCaseMapper, never()).updateById(any(ScamCase.class));
         verify(ragIngestionService, never()).deleteScamCaseDocument(any());
+    }
+
+    // 审核通过：pending 审核记录但案例已不存在时抛 404，不改审核状态、不派发任务
+    @Test
+    void approveAudit_caseMissing_throwsNotFound() {
+        CaseAudit audit = new CaseAudit();
+        audit.setAuditStatus("pending");
+        audit.setCaseId(5L);
+        when(caseAuditMapper.selectById(1L)).thenReturn(audit);
+        when(scamCaseMapper.selectById(5L)).thenReturn(null);
+
+        BusinessException exception = assertThrows(BusinessException.class,
+                () -> scamCaseService.approveAudit(1L, 8L, "同意"));
+
+        assertEquals(HttpStatus.NOT_FOUND, exception.getStatus());
+        assertEquals("案例不存在", exception.getMessage());
+        verify(caseAuditMapper, never()).updateById(any(CaseAudit.class));
+        verifyNoInteractions(ragIngestionDispatcher);
+    }
+
+    // 审核拒绝：pending 审核记录但案例已不存在时抛 404
+    @Test
+    void rejectAudit_caseMissing_throwsNotFound() {
+        CaseAudit audit = new CaseAudit();
+        audit.setAuditStatus("pending");
+        audit.setCaseId(5L);
+        when(caseAuditMapper.selectById(1L)).thenReturn(audit);
+        when(scamCaseMapper.selectById(5L)).thenReturn(null);
+
+        BusinessException exception = assertThrows(BusinessException.class,
+                () -> scamCaseService.rejectAudit(1L, 8L, "拒绝"));
+
+        assertEquals(HttpStatus.NOT_FOUND, exception.getStatus());
+        assertEquals("案例不存在", exception.getMessage());
+        verify(caseAuditMapper, never()).updateById(any(CaseAudit.class));
     }
 
     private ScamCase buildCase(Long id, String title) {
