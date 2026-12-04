@@ -67,6 +67,16 @@ public class AuthInterceptor implements HandlerInterceptor {
             Long userId = jwtUtil.parseUserId(token);
             // 已吊销（登出）的令牌视为未登录
             if (userId != null && !tokenBlacklistService.isRevoked(token)) {
+                // userId 级吊销比对：角色变更/删号后旧令牌签发时间早于吊销时间戳，视为已失效
+                Long issuedAt = jwtUtil.parseIssuedAt(token);
+                long revokeAt = tokenBlacklistService.getRevokeTimestamp(userId);
+                if (issuedAt != null && revokeAt > 0 && issuedAt < revokeAt) {
+                    response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+                    response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+                    response.setCharacterEncoding(StandardCharsets.UTF_8.name());
+                    response.getWriter().write(objectMapper.writeValueAsString(Result.unauthorized("令牌已失效")));
+                    return false;
+                }
                 request.setAttribute(USER_ID_ATTRIBUTE, userId);
                 request.setAttribute(ROLE_ATTRIBUTE, jwtUtil.parseRole(token));
                 return true;

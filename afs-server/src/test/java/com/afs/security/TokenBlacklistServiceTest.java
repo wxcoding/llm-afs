@@ -118,4 +118,77 @@ class TokenBlacklistServiceTest {
 
         assertThat(service.isRevoked("jwt-token-abc")).isFalse();
     }
+
+    // ---- userId 级吊销 ----
+
+    /** userId 级吊销：key 为 token:user-revoke:{userId}，value 为时间戳字符串，TTL 与 JWT 有效期一致 */
+    @Test
+    void revokeByUserId_writesKeyWithTimestampAndTtl() {
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+
+        service.revokeByUserId(1001L);
+
+        ArgumentCaptor<String> keyCaptor = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<String> valueCaptor = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<Duration> ttlCaptor = ArgumentCaptor.forClass(Duration.class);
+        verify(valueOperations).set(keyCaptor.capture(), valueCaptor.capture(), ttlCaptor.capture());
+        assertThat(keyCaptor.getValue()).isEqualTo("token:user-revoke:1001");
+        assertThat(valueCaptor.getValue()).isNotNull();
+        Long.parseLong(valueCaptor.getValue()); // 应为可解析的时间戳
+        assertThat(ttlCaptor.getValue()).isEqualTo(Duration.ofHours(72));
+    }
+
+    /** userId 级吊销：空 userId 不写 Redis */
+    @Test
+    void revokeByUserId_skipsWhenUserIdNull() {
+        service.revokeByUserId(null);
+
+        verify(redisTemplate, never()).opsForValue();
+    }
+
+    /** userId 级吊销：Redis 故障时 fail-open 不抛异常 */
+    @Test
+    void revokeByUserId_failsOpenWhenRedisDown() {
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        org.mockito.Mockito.doThrow(new DataAccessResourceFailureException("connection refused"))
+                .when(valueOperations).set(anyString(), anyString(), any(Duration.class));
+
+        service.revokeByUserId(1001L); // 不应抛出
+    }
+
+    /** 查询吊销时间戳：有记录时返回解析后的毫秒值 */
+    @Test
+    void getRevokeTimestamp_returnsParsedValueWhenKeyExists() {
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        when(valueOperations.get("token:user-revoke:1001")).thenReturn("1700000000000");
+
+        assertThat(service.getRevokeTimestamp(1001L)).isEqualTo(1700000000000L);
+    }
+
+    /** 查询吊销时间戳：无记录时返回 0 */
+    @Test
+    void getRevokeTimestamp_returnsZeroWhenKeyMissing() {
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        when(valueOperations.get("token:user-revoke:1001")).thenReturn(null);
+
+        assertThat(service.getRevokeTimestamp(1001L)).isZero();
+    }
+
+    /** 查询吊销时间戳：空 userId 直接返回 0，不访问 Redis */
+    @Test
+    void getRevokeTimestamp_returnsZeroWhenUserIdNull() {
+        assertThat(service.getRevokeTimestamp(null)).isZero();
+
+        verify(redisTemplate, never()).opsForValue();
+    }
+
+    /** 查询吊销时间戳：Redis 故障时 fail-open 返回 0 */
+    @Test
+    void getRevokeTimestamp_failsOpenWhenRedisDown() {
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        when(valueOperations.get(anyString()))
+                .thenThrow(new DataAccessResourceFailureException("connection refused"));
+
+        assertThat(service.getRevokeTimestamp(1001L)).isZero();
+    }
 }

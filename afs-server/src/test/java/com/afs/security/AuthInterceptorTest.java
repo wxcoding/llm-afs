@@ -164,4 +164,73 @@ class AuthInterceptorTest {
         verify(response).setContentType(MediaType.APPLICATION_JSON_VALUE);
         verify(response).setCharacterEncoding("UTF-8");
     }
+
+    // ---- userId 级吊销比对 ----
+
+    @Test
+    // 令牌签发时间早于 userId 吊销时间戳 → 401 "令牌已失效"
+    void tokenIssuedBeforeUserRevokeReturns401() throws Exception {
+        when(request.getDispatcherType()).thenReturn(DispatcherType.REQUEST);
+        when(request.getMethod()).thenReturn("GET");
+        when(request.getHeader("Authorization")).thenReturn("Bearer old-token");
+        when(jwtUtil.parseUserId("old-token")).thenReturn(1001L);
+        when(jwtUtil.parseIssuedAt("old-token")).thenReturn(1_000_000L); // 签发很早
+        when(tokenBlacklistService.isRevoked("old-token")).thenReturn(false);
+        when(tokenBlacklistService.getRevokeTimestamp(1001L)).thenReturn(2_000_000L); // 吊销时间更晚
+        StringWriter body = stubResponseWriter();
+
+        boolean allowed = interceptor.preHandle(request, response, new Object());
+
+        assertThat(allowed).isFalse();
+        assertThat(body.toString()).contains("令牌已失效");
+    }
+
+    @Test
+    // 令牌签发时间晚于 userId 吊销时间戳（吊销后重新登录）→ 放行
+    void tokenIssuedAfterUserRevokePasses() throws Exception {
+        when(request.getDispatcherType()).thenReturn(DispatcherType.REQUEST);
+        when(request.getMethod()).thenReturn("GET");
+        when(request.getHeader("Authorization")).thenReturn("Bearer new-token");
+        when(jwtUtil.parseUserId("new-token")).thenReturn(1001L);
+        when(jwtUtil.parseRole("new-token")).thenReturn("admin");
+        when(jwtUtil.parseIssuedAt("new-token")).thenReturn(3_000_000L); // 吊销后签发
+        when(tokenBlacklistService.isRevoked("new-token")).thenReturn(false);
+        when(tokenBlacklistService.getRevokeTimestamp(1001L)).thenReturn(2_000_000L); // 吊销时间更早
+
+        boolean allowed = interceptor.preHandle(request, response, new Object());
+
+        assertThat(allowed).isTrue();
+        verify(request).setAttribute(AuthInterceptor.USER_ID_ATTRIBUTE, 1001L);
+    }
+
+    @Test
+    // 用户无吊销记录（正常用户，revokeAt=0）→ 放行，不受影响
+    void userWithoutRevokeRecordPassesNormally() throws Exception {
+        when(request.getDispatcherType()).thenReturn(DispatcherType.REQUEST);
+        when(request.getMethod()).thenReturn("GET");
+        when(request.getHeader("Authorization")).thenReturn("Bearer normal-token");
+        when(jwtUtil.parseUserId("normal-token")).thenReturn(1001L);
+        when(jwtUtil.parseRole("normal-token")).thenReturn("user");
+        when(jwtUtil.parseIssuedAt("normal-token")).thenReturn(1_000_000L);
+        when(tokenBlacklistService.isRevoked("normal-token")).thenReturn(false);
+        when(tokenBlacklistService.getRevokeTimestamp(1001L)).thenReturn(0L); // 无吊销
+
+        boolean allowed = interceptor.preHandle(request, response, new Object());
+
+        assertThat(allowed).isTrue();
+    }
+
+    @Test
+    // 令牌解析不出 userId 或签发时间（JWT 异常场景）→ 走原有 401 分支
+    void tokenWithoutUserIdOrIssuedAtStillReturns401() throws Exception {
+        when(request.getDispatcherType()).thenReturn(DispatcherType.REQUEST);
+        when(request.getMethod()).thenReturn("GET");
+        when(request.getHeader("Authorization")).thenReturn("Bearer broken-token");
+        when(jwtUtil.parseUserId("broken-token")).thenReturn(null);
+        stubResponseWriter();
+
+        boolean allowed = interceptor.preHandle(request, response, new Object());
+
+        assertThat(allowed).isFalse();
+    }
 }

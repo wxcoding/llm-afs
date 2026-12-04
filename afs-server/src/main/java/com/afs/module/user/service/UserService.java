@@ -5,6 +5,7 @@ import com.afs.exception.BusinessException;
 import com.afs.module.user.entity.User;
 import com.afs.module.user.mapper.UserMapper;
 import com.afs.security.LoginRateLimiter;
+import com.afs.security.TokenBlacklistService;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import lombok.RequiredArgsConstructor;
@@ -37,6 +38,8 @@ public class UserService {
     private final PasswordEncoder passwordEncoder;
     /** 登录失败限流器 */
     private final LoginRateLimiter loginRateLimiter;
+    /** 令牌吊销服务，用于角色变更/删除用户时使旧令牌失效 */
+    private final TokenBlacklistService tokenBlacklistService;
 
     /**
      * 用户注册
@@ -222,7 +225,12 @@ public class UserService {
             if (!Roles.USER.equals(req.getRole()) && !Roles.ADMIN.equals(req.getRole())) {
                 throw BusinessException.badRequest("非法角色: " + req.getRole());
             }
+            boolean roleChanged = !req.getRole().equals(existing.getRole());
             existing.setRole(req.getRole());
+            if (roleChanged) {
+                // 角色变更时吊销该用户全部旧令牌，防止降权/升权后旧令牌继续使用
+                tokenBlacklistService.revokeByUserId(existing.getId());
+            }
         }
         if (req.getPassword() != null && !req.getPassword().isBlank()) {
             existing.setPassword(passwordEncoder.encode(req.getPassword()));
@@ -236,9 +244,13 @@ public class UserService {
     /**
      * 删除用户
      *
+     * 删除前吊销该用户全部旧令牌，防止已删账号的令牌继续使用。
+     *
      * @param id 用户 ID
      */
     public void deleteUser(Long id) {
+        // 删除前先吊销旧令牌，避免删号后旧令牌仍可访问接口
+        tokenBlacklistService.revokeByUserId(id);
         userMapper.deleteById(id);
     }
 }

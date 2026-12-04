@@ -86,6 +86,21 @@ public class JwtUtil {
     }
 
     /**
+     * 解析令牌签发时间（毫秒时间戳），用于 userId 级吊销比对
+     *
+     * @param token JWT 字符串
+     * @return 签发时间毫秒值；令牌无效或无 issuedAt 时返回 null
+     */
+    public Long parseIssuedAt(String token) {
+        try {
+            Date issuedAt = parseClaims(token).getIssuedAt();
+            return issuedAt != null ? issuedAt.getTime() : null;
+        } catch (JwtException | IllegalArgumentException e) {
+            return null;
+        }
+    }
+
+    /**
      * 解析令牌载荷
      *
      * @param token JWT 字符串

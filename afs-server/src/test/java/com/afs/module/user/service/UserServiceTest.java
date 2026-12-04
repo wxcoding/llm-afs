@@ -1,9 +1,11 @@
 package com.afs.module.user.service;
 
+import com.afs.common.constant.Roles;
 import com.afs.exception.BusinessException;
 import com.afs.module.user.entity.User;
 import com.afs.module.user.mapper.UserMapper;
 import com.afs.security.LoginRateLimiter;
+import com.afs.security.TokenBlacklistService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -42,6 +44,9 @@ class UserServiceTest {
     @Mock
     private LoginRateLimiter loginRateLimiter;
 
+    @Mock
+    private TokenBlacklistService tokenBlacklistService;
+
     /** 使用真实 BCrypt 加密器，与生产配置保持一致 */
     private final PasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
 
@@ -49,7 +54,7 @@ class UserServiceTest {
 
     @BeforeEach
     void setUp() {
-        userService = new UserService(userMapper, passwordEncoder, loginRateLimiter);
+        userService = new UserService(userMapper, passwordEncoder, loginRateLimiter, tokenBlacklistService);
     }
 
     /** 注册成功：写入默认昵称/头像，密码以 BCrypt 加密存储 */
@@ -350,11 +355,81 @@ class UserServiceTest {
         verify(userMapper).updateById(existing);
     }
 
-    /** 删除用户：直接委托给 mapper.deleteById */
+    /** 删除用户：先吊销令牌，再委托 mapper.deleteById */
     @Test
-    void deleteUser_delegatesToMapper() {
+    void deleteUser_revokesTokensBeforeDeleting() {
         userService.deleteUser(5L);
 
+        verify(tokenBlacklistService).revokeByUserId(5L);
         verify(userMapper).deleteById(5L);
+    }
+
+    // ---- 角色变更触发 userId 级吊销 ----
+
+    /** 角色从 admin 降为 user：触发 revokeByUserId */
+    @Test
+    void updateUserByAdmin_revokesTokensWhenRoleDowngraded() {
+        User existing = new User();
+        existing.setId(2L);
+        existing.setRole(Roles.ADMIN);
+        existing.setPassword(passwordEncoder.encode("old-pass"));
+        when(userMapper.selectById(2L)).thenReturn(existing);
+        User req = new User();
+        req.setRole(Roles.USER);
+
+        userService.updateUserByAdmin(2L, req);
+
+        verify(tokenBlacklistService).revokeByUserId(2L);
+    }
+
+    /** 角色从 user 升为 admin：触发 revokeByUserId */
+    @Test
+    void updateUserByAdmin_revokesTokensWhenRoleUpgraded() {
+        User existing = new User();
+        existing.setId(3L);
+        existing.setRole(Roles.USER);
+        existing.setPassword(passwordEncoder.encode("old-pass"));
+        when(userMapper.selectById(3L)).thenReturn(existing);
+        User req = new User();
+        req.setRole(Roles.ADMIN);
+
+        userService.updateUserByAdmin(3L, req);
+
+        verify(tokenBlacklistService).revokeByUserId(3L);
+    }
+
+    /** 角色未变更（仍为 admin）：不触发 revokeByUserId */
+    @Test
+    void updateUserByAdmin_doesNotRevokeWhenRoleUnchanged() {
+        User existing = new User();
+        existing.setId(4L);
+        existing.setRole(Roles.ADMIN);
+        existing.setPassword(passwordEncoder.encode("old-pass"));
+        when(userMapper.selectById(4L)).thenReturn(existing);
+        User req = new User();
+        req.setRole(Roles.ADMIN); // 与原值相同
+        req.setNickname("新昵称");
+
+        userService.updateUserByAdmin(4L, req);
+
+        verify(tokenBlacklistService, never()).revokeByUserId(4L);
+    }
+
+    /** 只改昵称/密码不改角色：不触发 revokeByUserId */
+    @Test
+    void updateUserByAdmin_doesNotRevokeWhenOnlyNonRoleFieldsChanged() {
+        User existing = new User();
+        existing.setId(5L);
+        existing.setRole(Roles.ADMIN);
+        existing.setPassword(passwordEncoder.encode("old-pass"));
+        when(userMapper.selectById(5L)).thenReturn(existing);
+        User req = new User();
+        req.setNickname("新昵称");
+        req.setPassword("new-pass");
+        // 未设置 role
+
+        userService.updateUserByAdmin(5L, req);
+
+        verify(tokenBlacklistService, never()).revokeByUserId(5L);
     }
 }
