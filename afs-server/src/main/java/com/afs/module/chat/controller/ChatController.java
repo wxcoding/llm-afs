@@ -1,6 +1,8 @@
 package com.afs.module.chat.controller;
 
+import com.afs.exception.BusinessException;
 import com.afs.security.AuthInterceptor;
+import com.afs.security.ChatRateLimiter;
 import com.afs.common.Result;
 import com.afs.module.chat.dto.SendMessageDTO;
 import com.afs.module.chat.entity.ChatMessage;
@@ -11,6 +13,7 @@ import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.codec.ServerSentEvent;
 import org.springframework.web.bind.annotation.*;
@@ -32,8 +35,14 @@ import java.util.Map;
 @RequestMapping("/api/chat")
 public class ChatController {
 
+    /** 单次生成请求的最大内容长度（字符数） */
+    private static final int MAX_CONTENT_LENGTH = 4000;
+
     /** 聊天服务 */
     private final ChatService chatService;
+
+    /** 单机内存限流器 */
+    private final ChatRateLimiter chatRateLimiter;
 
     /**
      * 发送消息并以 SSE 流式返回 AI 回复
@@ -47,8 +56,19 @@ public class ChatController {
     public Flux<ServerSentEvent<String>> send(@RequestBody SendMessageDTO request, HttpServletRequest httpRequest) {
         // 用户身份取自登录令牌，不信任前端传入
         Long userId = (Long) httpRequest.getAttribute(AuthInterceptor.USER_ID_ATTRIBUTE);
-        // 返回 Flux 交给 Spring 异步写出，不占用 Servlet 请求线程
-        return chatService.sendMessageStream(userId, request.getSessionId(), request.getContent());
+        // 内容长度上限校验（非法请求不消耗限流配额）
+        String content = request.getContent();
+        if (content != null && content.length() > MAX_CONTENT_LENGTH) {
+            throw new BusinessException(HttpStatus.BAD_REQUEST, "内容过长，最多 4000 字");
+        }
+        chatRateLimiter.acquire(userId);
+        try {
+            return chatService.sendMessageStream(userId, request.getSessionId(), content)
+                    .doFinally(signal -> chatRateLimiter.release(userId));
+        } catch (RuntimeException e) {
+            chatRateLimiter.release(userId);
+            throw e;
+        }
     }
 
     /**

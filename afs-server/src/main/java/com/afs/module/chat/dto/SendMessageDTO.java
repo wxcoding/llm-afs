@@ -10,9 +10,6 @@ import lombok.Data;
 @Data
 public class SendMessageDTO {
 
-    /** 用户 ID */
-    private Long userId;
-
     /**
      * 会话 ID，为空表示新建会话
      */

@@ -1,29 +1,30 @@
 package com.afs.module.chat.controller;
 
+import com.afs.exception.BusinessException;
 import com.afs.security.AuthInterceptor;
+import com.afs.security.ChatRateLimiter;
 import com.afs.module.chat.dto.SendMessageDTO;
 import com.afs.module.chat.entity.ChatMessage;
 import com.afs.module.chat.entity.ChatSession;
 import com.afs.module.chat.service.ChatService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.codec.ServerSentEvent;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import reactor.core.publisher.Flux;
+import reactor.test.StepVerifier;
 
 import java.util.List;
 
-import static org.junit.jupiter.api.Assertions.assertSame;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.Mockito.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 /**
  * ChatController 单元测试
@@ -34,13 +35,15 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class ChatControllerTest {
 
     private ChatService chatService;
+    private ChatRateLimiter chatRateLimiter;
     private ChatController chatController;
     private MockMvc mockMvc;
 
     @BeforeEach
     void setUp() {
         chatService = mock(ChatService.class);
-        chatController = new ChatController(chatService);
+        chatRateLimiter = mock(ChatRateLimiter.class);
+        chatController = new ChatController(chatService, chatRateLimiter);
         mockMvc = MockMvcBuilders.standaloneSetup(chatController).build();
     }
 
@@ -53,12 +56,69 @@ class ChatControllerTest {
         MockHttpServletRequest httpRequest = new MockHttpServletRequest();
         httpRequest.setAttribute(AuthInterceptor.USER_ID_ATTRIBUTE, 1L);
 
-        Flux<ServerSentEvent<String>> flux = Flux.just(ServerSentEvent.builder("{}").build());
-        when(chatService.sendMessageStream(1L, 5L, "你好")).thenReturn(flux);
+        Flux<ServerSentEvent<String>> source = Flux.just(ServerSentEvent.builder("{}").build());
+        when(chatService.sendMessageStream(1L, 5L, "你好")).thenReturn(source);
 
-        // 方法直调：返回的 Flux 应原样透传，不重复包装
-        assertSame(flux, chatController.send(dto, httpRequest));
+        // 控制器返回的 Flux 被 doFinally 包裹但应发出与源相同的元素
+        Flux<ServerSentEvent<String>> result = chatController.send(dto, httpRequest);
+        StepVerifier.create(result)
+                .expectNextMatches(sse -> "{}".equals(sse.data()))
+                .verifyComplete();
         verify(chatService).sendMessageStream(1L, 5L, "你好");
+        verify(chatRateLimiter).acquire(1L);
+    }
+
+    @Test
+    void 内容超过4000字返回400且不调用chatService() {
+        String longContent = "a".repeat(4001);
+        SendMessageDTO dto = new SendMessageDTO();
+        dto.setSessionId(5L);
+        dto.setContent(longContent);
+        MockHttpServletRequest httpRequest = new MockHttpServletRequest();
+        httpRequest.setAttribute(AuthInterceptor.USER_ID_ATTRIBUTE, 1L);
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> chatController.send(dto, httpRequest));
+
+        assertEquals(400, ex.getStatus().value());
+        assertEquals("内容过长，最多 4000 字", ex.getMessage());
+        verify(chatService, never()).sendMessageStream(anyLong(), anyLong(), any());
+        verify(chatRateLimiter, never()).acquire(anyLong());
+    }
+
+    @Test
+    void 内容正好4000字正常进入流式处理() {
+        String boundaryContent = "a".repeat(4000);
+        SendMessageDTO dto = new SendMessageDTO();
+        dto.setSessionId(5L);
+        dto.setContent(boundaryContent);
+        MockHttpServletRequest httpRequest = new MockHttpServletRequest();
+        httpRequest.setAttribute(AuthInterceptor.USER_ID_ATTRIBUTE, 1L);
+        when(chatService.sendMessageStream(1L, 5L, boundaryContent))
+                .thenReturn(Flux.just(ServerSentEvent.builder("{}").build()));
+
+        StepVerifier.create(chatController.send(dto, httpRequest))
+                .expectNextCount(1)
+                .verifyComplete();
+    }
+
+    @Test
+    void 限流器抛429时接口返回对应状态码与文案() {
+        doThrow(new BusinessException(HttpStatus.TOO_MANY_REQUESTS, "请求过于频繁，请稍后再试"))
+                .when(chatRateLimiter).acquire(1L);
+
+        SendMessageDTO dto = new SendMessageDTO();
+        dto.setSessionId(5L);
+        dto.setContent("你好");
+        MockHttpServletRequest httpRequest = new MockHttpServletRequest();
+        httpRequest.setAttribute(AuthInterceptor.USER_ID_ATTRIBUTE, 1L);
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> chatController.send(dto, httpRequest));
+
+        assertEquals(429, ex.getStatus().value());
+        assertEquals("请求过于频繁，请稍后再试", ex.getMessage());
+        verify(chatService, never()).sendMessageStream(anyLong(), anyLong(), any());
     }
 
     @Test
