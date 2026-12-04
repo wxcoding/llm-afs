@@ -1,5 +1,6 @@
 package com.afs.module.rag.search;
 
+import com.afs.exception.BusinessException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.document.Document;
@@ -42,10 +43,10 @@ public class VectorSearchStrategy implements SearchStrategy {
     @Override
     public List<Document> search(String query, Map<String, Object> filters, int topK) {
         if (query == null || query.isBlank()) {
-            throw new IllegalArgumentException("检索查询不能为空");
+            throw BusinessException.badRequest("检索查询不能为空");
         }
         if (topK <= 0) {
-            throw new IllegalArgumentException("topK 必须大于 0");
+            throw BusinessException.badRequest("topK 必须大于 0");
         }
         RagSearchFilters.validate(filters);
         log.debug("使用纯向量检索策略，查询词: {}, topK: {}", query, topK);

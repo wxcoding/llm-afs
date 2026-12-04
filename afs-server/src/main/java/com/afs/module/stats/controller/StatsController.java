@@ -1,5 +1,6 @@
 package com.afs.module.stats.controller;
 
+import com.afs.common.annotation.RequireRole;
 import com.afs.common.Result;
 import com.afs.module.stats.service.StatsService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -31,6 +32,7 @@ public class StatsController {
      * @return 各数据表记录总数的统计结果
      */
     @Operation(summary = "获取系统统计数据", description = "返回各数据表的记录总数，包括用户、案例、知识、会话和消息数量")
+    @RequireRole
     @GetMapping
     public Result<Map<String, Object>> getStats() {
         return Result.success(statsService.getStats());

@@ -63,10 +63,6 @@ public class WebConfig implements WebMvcConfigurer {
         String[] publicPaths = {
                 "/api/user/register",
                 "/api/user/login",
-                "/v3/api-docs/**",
-                "/swagger-ui/**",
-                "/swagger-ui.html",
-                "/actuator/**",
                 "/error"
         };
         registry.addInterceptor(authInterceptor)

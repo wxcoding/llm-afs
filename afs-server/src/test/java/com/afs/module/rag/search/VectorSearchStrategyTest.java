@@ -1,5 +1,6 @@
 package com.afs.module.rag.search;
 
+import com.afs.exception.BusinessException;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.vectorstore.SearchRequest;
 import org.springframework.ai.vectorstore.VectorStore;
@@ -40,9 +41,9 @@ class VectorSearchStrategyTest {
     void rejectsInvalidFiltersAndTopK() {
         VectorSearchStrategy strategy = new VectorSearchStrategy(mock(VectorStore.class));
 
-        assertThrows(IllegalArgumentException.class,
+        assertThrows(BusinessException.class,
                 () -> strategy.search("诈骗", Map.of("unknown", "value"), 5));
-        assertThrows(IllegalArgumentException.class,
+        assertThrows(BusinessException.class,
                 () -> strategy.search("诈骗", Map.of(), 0));
     }
 }

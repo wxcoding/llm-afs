@@ -1,5 +1,6 @@
 package com.afs.module.rag.search;
 
+import com.afs.exception.BusinessException;
 import com.afs.metrics.RagMetrics;
 import com.afs.module.rag.rerank.RerankService;
 import lombok.RequiredArgsConstructor;
@@ -213,10 +214,10 @@ public class RagSearchService {
      */
     private void validateRequest(String query, int topK) {
         if (query == null || query.isBlank()) {
-            throw new IllegalArgumentException("检索查询不能为空");
+            throw BusinessException.badRequest("检索查询不能为空");
         }
         if (topK <= 0) {
-            throw new IllegalArgumentException("topK 必须大于 0");
+            throw BusinessException.badRequest("topK 必须大于 0");
         }
     }
 }

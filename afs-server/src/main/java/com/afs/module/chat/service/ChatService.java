@@ -22,6 +22,7 @@ import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.codec.ServerSentEvent;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.reactive.function.client.WebClientResponseException;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
@@ -633,7 +634,7 @@ public class ChatService {
         if (mode != null && !mode.isBlank()) {
             query.eq("mode", mode);
         }
-        return sessionMapper.selectList(query.orderByDesc("create_time"));
+        return sessionMapper.selectList(query.orderByDesc("create_time").last("LIMIT 100"));
     }
 
     /**
@@ -658,6 +659,7 @@ public class ChatService {
      * @param sessionId 会话ID
      * @param userId    用户ID，用于校验会话归属
      */
+    @Transactional
     public void deleteSession(Long sessionId, Long userId) {
         requireOwnedSession(sessionId, userId);
         messageMapper.delete(new QueryWrapper<ChatMessage>().eq("session_id", sessionId));

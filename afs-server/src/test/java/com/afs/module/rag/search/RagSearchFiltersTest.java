@@ -1,5 +1,6 @@
 package com.afs.module.rag.search;
 
+import com.afs.exception.BusinessException;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.vectorstore.filter.Filter;
 
@@ -32,7 +33,7 @@ class RagSearchFiltersTest {
     // 白名单外的字段直接拒绝
     @Test
     void validateRejectsUnsupportedFieldName() {
-        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+        BusinessException exception = assertThrows(BusinessException.class,
                 () -> RagSearchFilters.validate(Map.of("region", "华东")));
         assertTrue(exception.getMessage().contains("region"));
     }
@@ -43,13 +44,13 @@ class RagSearchFiltersTest {
         Map<String, Object> filters = new HashMap<>();
         filters.put(null, "value");
 
-        assertThrows(IllegalArgumentException.class, () -> RagSearchFilters.validate(filters));
+        assertThrows(BusinessException.class, () -> RagSearchFilters.validate(filters));
     }
 
     // dbId 必须是可解析的整数，非数值抛出带说明的异常
     @Test
     void validateRejectsNonNumericDbId() {
-        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+        BusinessException exception = assertThrows(BusinessException.class,
                 () -> RagSearchFilters.validate(Map.of("dbId", "abc")));
         assertTrue(exception.getMessage().contains("dbId"));
 
@@ -117,7 +118,7 @@ class RagSearchFiltersTest {
     // 构造表达式前先做白名单校验，非法字段直接抛出
     @Test
     void buildVectorExpressionValidatesFiltersFirst() {
-        assertThrows(IllegalArgumentException.class,
+        assertThrows(BusinessException.class,
                 () -> RagSearchFilters.buildVectorExpression(Map.of("unknown", "value")));
     }
 

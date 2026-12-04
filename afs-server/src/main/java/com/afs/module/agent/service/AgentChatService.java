@@ -135,7 +135,7 @@ public class AgentChatService {
                 List<Message> conversation = buildConversation(session.getId(), content);
                 saveMessage(session.getId(), "user", content, false);
 
-                String answer = runToolLoop(conversation, sink);
+                String answer = runToolLoop(conversation, sink, session.getId(), userId);
                 if (answer == null || answer.isBlank()) {
                     throw new IllegalStateException("模型未返回研判内容");
                 }
@@ -211,7 +211,8 @@ public class AgentChatService {
     /**
      * 有界工具调用循环：模型决定调用哪些工具，执行结果回填后继续推理，最多 maxSteps 轮。
      */
-    private String runToolLoop(List<Message> initial, FluxSink<ServerSentEvent<String>> sink) {
+    private String runToolLoop(List<Message> initial, FluxSink<ServerSentEvent<String>> sink,
+                               Long sessionId, Long userId) {
         ToolCallback[] callbacks = ToolCallbacks.from(tools);
         Map<String, ToolCallback> callbackMap = Arrays.stream(callbacks)
                 .collect(Collectors.toMap(callback -> callback.getToolDefinition().name(), callback -> callback));
@@ -254,9 +255,15 @@ public class AgentChatService {
                     toolResult = toJson(Map.of("error", "工具执行失败: " + e.getMessage()));
                     log.warn("Agent 工具 {} 执行失败", toolCall.name(), e);
                 }
-                agentMetrics.recordTool(toolCall.name(), success, System.currentTimeMillis() - toolStart);
+                long elapsed = System.currentTimeMillis() - toolStart;
+                agentMetrics.recordTool(toolCall.name(), success, elapsed);
                 emitToolResult(sink, toolCall.name(), success, toolResult);
                 emitRiskIfPresent(sink, toolCall.name(), success, toolResult);
+                // INFO 结构化审计日志：sessionId、userId、工具名、脱敏参数、结果条数、耗时
+                log.info("Agent 工具审计 sessionId={} userId={} tool={} success={} argsPreview=\"{}\" resultItems={} elapsedMs={}",
+                        sessionId, userId, toolCall.name(), success,
+                        truncate(toolCall.arguments(), ARG_PREVIEW_CHARS),
+                        countResultItems(toolResult), elapsed);
                 toolResponses.add(new ToolResponseMessage.ToolResponse(
                         toolCall.id(), toolCall.name(), toolResult));
             }
@@ -435,5 +442,35 @@ public class AgentChatService {
             return "";
         }
         return text.length() <= maxChars ? text : text.substring(0, maxChars) + "...";
+    }
+
+    /**
+     * 从工具返回的 JSON 字符串中提取结果条目数。
+     * 支持数组（取 size）或含 items/results/list 键的对象（取其 size），解析失败返回 -1。
+     */
+    private int countResultItems(String json) {
+        if (json == null || json.isBlank()) {
+            return 0;
+        }
+        try {
+            JsonNode node = objectMapper.readTree(json);
+            if (node.isArray()) {
+                return node.size();
+            }
+            if (node.isObject()) {
+                for (String key : new String[]{"items", "results", "list", "matches"}) {
+                    JsonNode arr = node.get(key);
+                    if (arr != null && arr.isArray()) {
+                        return arr.size();
+                    }
+                }
+                if (node.has("error")) {
+                    return 0;
+                }
+            }
+        } catch (Exception ignored) {
+            // 非 JSON 格式或解析失败，返回 -1 表示未知
+        }
+        return -1;
     }
 }

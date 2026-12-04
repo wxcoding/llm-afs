@@ -1,5 +1,6 @@
 package com.afs.module.rag.search;
 
+import com.afs.exception.BusinessException;
 import com.afs.module.rag.query.DictionaryQueryExpander;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -85,17 +86,17 @@ public class PostgresHybridSearchService {
      */
     public List<Document> search(String query, Map<String, Object> filters, int topK) {
         if (query == null || query.isBlank()) {
-            throw new IllegalArgumentException("检索查询不能为空");
+            throw BusinessException.badRequest("检索查询不能为空");
         }
         if (topK <= 0) {
-            throw new IllegalArgumentException("topK 必须大于 0");
+            throw BusinessException.badRequest("topK 必须大于 0");
         }
         RagSearchFilters.validate(filters);
         if (!hybridSearchEnabled) {
             return pureVectorSearch(query, filters, topK);
         }
         if (vectorTopK <= 0 || keywordTopK <= 0 || maxExpansionQueries <= 0) {
-            throw new IllegalArgumentException("混合检索各路 topK 与查询扩展上限必须大于 0");
+            throw BusinessException.badRequest("混合检索各路 topK 与查询扩展上限必须大于 0");
         }
 
         // 查询扩展只用于关键词召回；向量召回仍使用原始问题，避免扩展词稀释语义。
@@ -283,7 +284,7 @@ public class PostgresHybridSearchService {
             }
             String column = columns.get(filter.getKey());
             if (column == null) {
-                throw new IllegalArgumentException("不支持的混合检索过滤字段: " + filter.getKey());
+                throw BusinessException.badRequest("不支持的混合检索过滤字段: " + filter.getKey());
             }
             sql.append(firstCondition ? firstPrefix : " AND ")
                     .append(alias).append('.').append(column).append(" = ?");

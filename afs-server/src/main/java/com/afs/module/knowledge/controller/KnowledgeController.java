@@ -17,6 +17,7 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
@@ -278,7 +279,7 @@ public class KnowledgeController {
      */
     @Operation(summary = "提交审核", description = "提交知识库内容变更申请进行审核")
     @PostMapping("/audit/submit")
-    public Result<KnowledgeAudit> submitForAudit(@RequestBody AuditSubmitDTO request,
+    public Result<KnowledgeAudit> submitForAudit(@Valid @RequestBody AuditSubmitDTO request,
                                                   HttpServletRequest httpRequest) {
         Long userId = (Long) httpRequest.getAttribute(AuthInterceptor.USER_ID_ATTRIBUTE);
         return Result.success(knowledgeService.submitForAudit(

@@ -1,5 +1,6 @@
 package com.afs.module.rag.search;
 
+import com.afs.exception.BusinessException;
 import org.springframework.ai.vectorstore.filter.FilterExpressionBuilder;
 import org.springframework.ai.vectorstore.filter.Filter;
 
@@ -31,13 +32,13 @@ public final class RagSearchFilters {
         }
         for (Map.Entry<String, Object> filter : filters.entrySet()) {
             if (filter.getKey() == null || !SUPPORTED_FILTERS.contains(filter.getKey())) {
-                throw new IllegalArgumentException("不支持的检索过滤字段: " + filter.getKey());
+                throw BusinessException.badRequest("不支持的检索过滤字段: " + filter.getKey());
             }
             if ("dbId".equals(filter.getKey()) && filter.getValue() != null) {
                 try {
                     Long.parseLong(filter.getValue().toString());
                 } catch (NumberFormatException e) {
-                    throw new IllegalArgumentException("dbId 过滤值必须是整数", e);
+                    throw BusinessException.badRequest("dbId 过滤值必须是整数");
                 }
             }
         }

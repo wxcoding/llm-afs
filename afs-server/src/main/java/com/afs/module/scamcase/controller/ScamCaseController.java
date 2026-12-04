@@ -173,6 +173,18 @@ public class ScamCaseController {
             @RequestParam String content,
             @RequestParam(required = false) String tips,
             HttpServletRequest httpRequest) {
+        if (title == null || title.isBlank()) {
+            throw BusinessException.badRequest("标题不能为空");
+        }
+        if (title.length() > 100) {
+            throw BusinessException.badRequest("标题长度不能超过 100 字符");
+        }
+        if (content == null || content.isBlank()) {
+            throw BusinessException.badRequest("内容不能为空");
+        }
+        if (content.length() > 50000) {
+            throw BusinessException.badRequest("内容长度不能超过 50000 字符");
+        }
         Long userId = (Long) httpRequest.getAttribute(AuthInterceptor.USER_ID_ATTRIBUTE);
         return Result.success(scamCaseService.submitForAudit(caseId, title, type, content, tips, userId));
     }
