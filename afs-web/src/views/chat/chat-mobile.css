@@ -1,0 +1,65 @@
+/* chat/index.vue 移动端样式：抽离自 @media (max-width: 767px) */
+
+@media (max-width: 767px) {
+  .chat-sidebar-wrap {
+    position: fixed;
+    top: 0;
+    left: 0;
+    height: 100vh;
+    z-index: 1600;
+    transform: translateX(-100%);
+    transition: transform 0.28s ease;
+  }
+
+  .chat-sidebar-wrap.mobile-open {
+    transform: translateX(0);
+    box-shadow: 2px 0 12px rgba(0, 0, 0, 0.28);
+  }
+
+  .chat-mask {
+    position: fixed;
+    inset: 0;
+    z-index: 1500;
+    background: rgba(0, 0, 0, 0.45);
+  }
+
+  .chat-mobile-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--brand-border-color-lighter);
+    background: var(--brand-bg-card);
+  }
+
+  .chat-mobile-bar .mobile-btn {
+    color: var(--brand-text-regular);
+  }
+
+  .chat-mobile-bar .mobile-title {
+    flex: 1;
+    min-width: 0;
+    text-align: center;
+    font-size: 14px;
+    color: var(--brand-text-main);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .chat-messages {
+    padding: 16px;
+  }
+
+  .chat-mode-bar {
+    padding: 10px 16px 0;
+  }
+
+  .mode-hint {
+    display: none;
+  }
+
+  .chat-input {
+    padding: 10px 12px 14px;
+  }
+}

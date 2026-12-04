@@ -64,12 +64,11 @@
     </FilterBar>
 
     <!-- 向量化状态统计面板 -->
-    <div v-if="isAdmin" class="vector-stat-bar">
-      <div v-for="item in statItems" :key="item.key" class="stat-item">
-        <el-tag :type="item.tagType" size="small" effect="plain">{{ item.label }}</el-tag>
-        <span class="stat-count">{{ vectorStats[item.key] || 0 }}</span>
-      </div>
-    </div>
+    <VectorStatBar
+      :visible="isAdmin"
+      :stat-items="statItems"
+      :vector-stats="vectorStats"
+    />
 
     <el-card shadow="never" class="table-card">
       <template v-if="searchMode === 'semantic'">
@@ -142,14 +141,13 @@
 </template>
 
 <script setup>
-import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
+import { ref, computed, watch, onMounted, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus, Upload } from '@element-plus/icons-vue'
 import {
   getAllKnowledge,
   getKnowledgeByCategory,
-  searchKnowledge,
   semanticSearch,
   addKnowledge,
   updateKnowledge,
@@ -169,15 +167,15 @@ import KnowledgeFormDialog from '@/components/business/KnowledgeFormDialog.vue'
 import KnowledgeUploadDialog from '@/components/business/KnowledgeUploadDialog.vue'
 import SemanticResultList from '@/components/business/SemanticResultList.vue'
 import ContentSkeleton from '@/components/common/ContentSkeleton.vue'
+import VectorStatBar from '@/components/business/VectorStatBar.vue'
+import { useListPagination } from '@/composables/useListPagination'
+import { useSemanticSearch } from '@/composables/useSemanticSearch'
+import { useVectorStatusPolling } from '@/composables/useVectorStatusPolling'
 
 const knowledgeList = ref([])
 const loading = ref(false)
 const expandedIds = ref([])
 const selectedCategory = ref('')
-const searchKeyword = ref('')
-const searchMode = ref('keyword')
-const semanticResults = ref([])
-const semanticSearched = ref(false)
 const dialogVisible = ref(false)
 const uploadDialogVisible = ref(false)
 const isEdit = ref(false)
@@ -247,7 +245,7 @@ const loadKnowledge = async () => {
     }
     if (res.success) {
       knowledgeList.value = res.data || []
-      scheduleVectorStatusPolling()
+      vectorPolling.start()
       loadVectorStats()
     }
   } finally {
@@ -255,18 +253,15 @@ const loadKnowledge = async () => {
   }
 }
 
-// 向量化状态轮询：列表中存在待处理/处理中的记录时，每 3 秒静默刷新，直至全部完成
-let pollTimer = null
-const scheduleVectorStatusPolling = () => {
-  if (pollTimer) {
-    clearTimeout(pollTimer)
-    pollTimer = null
-  }
-  const hasInProgress = knowledgeList.value.some(k => k.status === 'ACTIVE' && isVectorStatusInProgress(k.vectorStatus))
-  if (hasInProgress) {
-    pollTimer = setTimeout(loadKnowledge, 3000)
-  }
-}
+// 向量化轮询：列表中存在待处理/处理中的记录时，每 3 秒静默刷新
+const vectorPolling = useVectorStatusPolling({
+  mode: 'knowledge',
+  loadList: loadKnowledge,
+  loadVectorStats,
+  isInProgress: computed(() =>
+    knowledgeList.value.some(k => k.status === 'ACTIVE' && isVectorStatusInProgress(k.vectorStatus))
+  )
+})
 
 // 状态筛选：业务状态与索引状态分组展示，值域互不重叠
 const statusFilter = ref('')
@@ -296,21 +291,26 @@ const filteredKnowledge = computed(() => {
   return knowledgeList.value.filter(k => k.status === status || k.vectorStatus === status)
 })
 
-// 前端分页：知识条目较多时仅渲染当前页，避免一次铺开全部内容
-const currentPage = ref(1)
-const pageSize = ref(6)
-const pagedKnowledge = computed(() => {
-  const start = (currentPage.value - 1) * pageSize.value
-  return filteredKnowledge.value.slice(start, start + pageSize.value)
-})
-watch([knowledgeList, statusFilter], () => {
-  currentPage.value = 1
+// 前端分页（composable）
+const { currentPage, pageSize, pagedList } = useListPagination(filteredKnowledge)
+
+// 语义检索（composable）
+const {
+  searchMode,
+  searchKeyword,
+  semanticResults,
+  semanticSearched,
+  handleSearch,
+  handleSearchModeChange
+} = useSemanticSearch({
+  fetcher: (kw) => semanticSearch(kw, 10, 'knowledge'),
+  onKeywordSwitch: loadKnowledge
 })
 
 // 按分类分组展示：同类知识聚在一起，避免一长串平铺
 const groupedKnowledge = computed(() => {
   const groups = new Map()
-  pagedKnowledge.value.forEach(item => {
+  pagedList.value.forEach(item => {
     const name = item.category || '未分类'
     if (!groups.has(name)) groups.set(name, [])
     groups.get(name).push(item)
@@ -319,39 +319,6 @@ const groupedKnowledge = computed(() => {
     .map(([name, items]) => ({ name, items }))
     .sort((a, b) => b.items.length - a.items.length)
 })
-
-const handleSearch = () => {
-  if (searchMode.value === 'semantic') {
-    if (!searchKeyword.value?.trim()) {
-      ElMessage.warning('请输入检索内容')
-      return
-    }
-    doSemanticSearch()
-  } else {
-    loadKnowledge()
-  }
-}
-
-const doSemanticSearch = async () => {
-  if (!searchKeyword.value?.trim()) return
-  try {
-    const res = await semanticSearch(searchKeyword.value, 10, 'knowledge')
-    if (res.success) {
-      semanticResults.value = res.data || []
-      semanticSearched.value = true
-    }
-  } catch (e) {
-    // 拦截器已统一提示错误
-  }
-}
-
-const handleSearchModeChange = () => {
-  semanticResults.value = []
-  semanticSearched.value = false
-  if (searchMode.value === 'keyword') {
-    loadKnowledge()
-  }
-}
 
 const toggleExpand = (id) => {
   const idx = expandedIds.value.indexOf(id)
@@ -407,7 +374,7 @@ const handleSubmit = async (payload) => {
   }
 }
 
-// 管理员新增时也可主动走审核：不直接发布，交给“知识审核”页处理
+// 管理员新增时也可主动走审核：不直接发布，交给"知识审核"页处理
 const handleSubmitAudit = async (payload) => {
   if (!payload.title || !payload.category || !payload.content) {
     ElMessage.warning('请填写完整信息')
@@ -511,13 +478,6 @@ onMounted(async () => {
   }
   openKnowledgeFromQuery()
 })
-
-onBeforeUnmount(() => {
-  if (pollTimer) {
-    clearTimeout(pollTimer)
-    pollTimer = null
-  }
-})
 </script>
 
 <style scoped>
@@ -534,31 +494,6 @@ onBeforeUnmount(() => {
 
 .table-card :deep(.el-card__body) {
   padding: 0;
-}
-
-.vector-stat-bar {
-  display: flex;
-  gap: 16px;
-  padding: 10px 16px;
-  margin-bottom: 12px;
-  background: var(--brand-bg-card);
-  border: 1px solid var(--brand-border-color-lighter);
-  border-radius: var(--brand-radius);
-  box-shadow: var(--brand-shadow);
-}
-
-.stat-item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.stat-count {
-  font-size: 18px;
-  font-weight: 600;
-  color: #303133;
-  min-width: 24px;
-  text-align: center;
 }
 
 .knowledge-list {

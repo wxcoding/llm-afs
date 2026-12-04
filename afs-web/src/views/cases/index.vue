@@ -64,18 +64,17 @@
     </FilterBar>
 
     <!-- 向量化状态统计面板 -->
-    <div v-if="isAdmin" class="vector-stat-bar">
-      <div v-for="item in statItems" :key="item.key" class="stat-item">
-        <el-tag :type="item.tagType" size="small" effect="plain">{{ item.label }}</el-tag>
-        <span class="stat-count">{{ vectorStats[item.key] || 0 }}</span>
-      </div>
-    </div>
+    <VectorStatBar
+      :visible="isAdmin"
+      :stat-items="statItems"
+      :vector-stats="vectorStats"
+    />
 
     <!-- 案例列表（关键词模式） -->
     <div v-if="searchMode === 'keyword'" class="cases-grid">
       <template v-if="filteredCases.length">
         <el-card
-          v-for="c in pagedCases"
+          v-for="c in pagedList"
           :key="c.id"
           shadow="hover"
           class="case-card"
@@ -217,7 +216,7 @@
 </template>
 
 <script setup>
-import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
+import { ref, computed, watch, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus, Phone, Connection, ChatDotRound, TrendCharts, WarningFilled, Clock, Edit, Delete } from '@element-plus/icons-vue'
@@ -230,9 +229,13 @@ import PageHeader from '@/components/common/PageHeader.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import SemanticResultList from '@/components/business/SemanticResultList.vue'
 import ContentSkeleton from '@/components/common/ContentSkeleton.vue'
+import VectorStatBar from '@/components/business/VectorStatBar.vue'
 import { getVectorStatusPresentation, getVectorDotColor } from '@/utils/vectorStatus'
 import { getScamTypeColor } from '@/utils/scamTypes'
 import { escapeHtml, highlightWith } from '@/utils/caseHighlight'
+import { useListPagination } from '@/composables/useListPagination'
+import { useSemanticSearch } from '@/composables/useSemanticSearch'
+import { useVectorStatusPolling } from '@/composables/useVectorStatusPolling'
 
 // 管理员可直接发布；普通用户新增走审核
 const userStore = useUserStore()
@@ -270,8 +273,6 @@ const caseStatusPresentation = status => {
 }
 
 const typeColor = getScamTypeColor
-
-// 向量化状态在卡片底部用色点表示，弱化标签噪音
 const vectorDotColor = getVectorDotColor
 
 const formatDate = time => {
@@ -282,7 +283,6 @@ const formatDate = time => {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
 }
 
-// ---------------- 话术拆解：标记正文中的高频诈骗话术 ----------------
 const RISK_RULES = [
   { keys: ['安全账户', '安全账号'], label: '要求转入「安全账户」' },
   { keys: ['验证码'], label: '索要验证码' },
@@ -317,20 +317,12 @@ const riskHits = computed(() => {
 const cases = ref([])
 const loading = ref(false)
 const selectedType = ref('')
-const searchKeyword = ref('')
-const searchMode = ref('keyword')
-const semanticResults = ref([])
-const semanticSearched = ref(false)
 const detailVisible = ref(false)
 const formVisible = ref(false)
 const isEdit = ref(false)
 const submitting = ref(false)
 const currentCase = ref(null)
 const vectorStats = ref({ pending: 0, processing: 0, success: 0, failed: 0 })
-
-// 向量化轮询定时器（组件级变量，onBeforeUnmount 清理）
-let pollTimerInterval = null
-let pollTimerFallback = null
 
 const statItems = [
   { key: 'pending', label: '待向量化', tagType: 'info' },
@@ -346,7 +338,6 @@ const form = ref({
   tips: ''
 })
 
-// 状态筛选：业务状态与索引状态分组展示，值域互不重叠
 const statusFilter = ref('')
 const statusGroups = [
   {
@@ -369,7 +360,6 @@ const statusGroups = [
   }
 ]
 
-// 关键词模式下在已加载案例内做本地过滤（关键词 + 状态）
 const filteredCases = computed(() => {
   const kw = searchKeyword.value?.trim()
   const status = statusFilter.value
@@ -384,6 +374,28 @@ const filteredCases = computed(() => {
       (c.type && c.type.toLowerCase().includes(lower))
     )
   })
+})
+
+// 前端分页（composable）
+const { currentPage, pageSize, pagedList } = useListPagination(filteredCases)
+
+// 语义检索（composable）——cases 不绑定 onKeywordSwitch（关键词模式靠本地 computed 自动过滤）
+const {
+  searchMode,
+  searchKeyword,
+  semanticResults,
+  semanticSearched,
+  handleSearch,
+  handleSearchModeChange,
+  handleSearchClear
+} = useSemanticSearch({
+  fetcher: (kw) => semanticSearch(kw, 10, 'scamcase', selectedType.value || undefined)
+})
+
+const vectorPolling = useVectorStatusPolling({
+  mode: 'cases',
+  loadVectorStats,
+  isInProgress: vectorStats // cases 直接传 ref 对象，轮询内部看 pending+processing
 })
 
 const selectType = (type) => {
@@ -408,17 +420,6 @@ const loadCases = async () => {
   }
 }
 
-// 前端分页：案例数量较多时避免一次性渲染全部卡片
-const currentPage = ref(1)
-const pageSize = ref(6)
-const pagedCases = computed(() => {
-  const start = (currentPage.value - 1) * pageSize.value
-  return filteredCases.value.slice(start, start + pageSize.value)
-})
-watch(filteredCases, () => {
-  currentPage.value = 1
-})
-
 const loadVectorStats = async () => {
   if (!isAdmin.value) return
   try {
@@ -428,49 +429,6 @@ const loadVectorStats = async () => {
     }
   } catch (e) {
     // 静默失败，不影响主流程
-  }
-}
-
-const handleSearchModeChange = () => {
-  semanticResults.value = []
-  semanticSearched.value = false
-}
-
-const handleSearchClear = () => {
-  // 清空关键词后，关键词模式自动回到当前类型的全量（computed 已处理）
-  // 语义模式重置搜索状态
-  if (searchMode.value === 'semantic') {
-    semanticResults.value = []
-    semanticSearched.value = false
-  }
-}
-
-const handleSearch = () => {
-  if (searchMode.value === 'semantic') {
-    if (!searchKeyword.value?.trim()) {
-      ElMessage.warning('请输入检索内容')
-      return
-    }
-    doSemanticSearch()
-  }
-  // 关键词模式靠 computed 自动过滤，不需要额外请求
-}
-
-const doSemanticSearch = async () => {
-  if (!searchKeyword.value?.trim()) return
-  try {
-    const res = await semanticSearch(
-      searchKeyword.value,
-      10,
-      'scamcase',
-      selectedType.value || undefined
-    )
-    if (res.success) {
-      semanticResults.value = res.data || []
-      semanticSearched.value = true
-    }
-  } catch (e) {
-    // 拦截器已统一提示错误
   }
 }
 
@@ -574,321 +532,10 @@ onMounted(async () => {
   }
   openCaseFromQuery()
   loadVectorStats()
-  // 向量化状态轮询：有待处理任务时每 3 秒刷新，全部完成后停止
-  pollTimerInterval = setInterval(async () => {
-    await loadVectorStats()
-    const s = vectorStats.value
-    if (s.pending === 0 && s.processing === 0) {
-      clearInterval(pollTimerInterval)
-      pollTimerInterval = null
-    }
-  }, 3000)
-  // 1 分钟兜底清除
-  pollTimerFallback = setTimeout(() => {
-    if (pollTimerInterval) {
-      clearInterval(pollTimerInterval)
-      pollTimerInterval = null
-    }
-    pollTimerFallback = null
-  }, 60000)
-})
-
-// 离开案例页时清理轮询，防止定时器叠加存活
-onBeforeUnmount(() => {
-  if (pollTimerInterval) {
-    clearInterval(pollTimerInterval)
-    pollTimerInterval = null
-  }
-  if (pollTimerFallback) {
-    clearTimeout(pollTimerFallback)
-    pollTimerFallback = null
-  }
+  vectorPolling.start()
 })
 </script>
 
 <style scoped>
-.cases-page {
-  padding: 0;
-}
-
-.vector-stat-bar {
-  display: flex;
-  gap: 16px;
-  padding: 10px 16px;
-  margin-bottom: 12px;
-  background: var(--brand-bg-card);
-  border: 1px solid var(--brand-border-color-lighter);
-  border-radius: var(--brand-radius);
-  box-shadow: var(--brand-shadow);
-}
-
-.stat-item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.stat-count {
-  font-size: 18px;
-  font-weight: 600;
-  color: #303133;
-  min-width: 24px;
-  text-align: center;
-}
-
-/* 卡片网格：宽屏 3 列、中屏 2 列、窄屏 1 列 */
-.cases-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 20px;
-}
-
-@media (max-width: 1200px) {
-  .cases-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-.case-card {
-  position: relative;
-  overflow: hidden;
-  cursor: pointer;
-  display: flex;
-  flex-direction: column;
-  transition: box-shadow 0.2s ease, transform 0.2s ease, border-color 0.2s ease;
-}
-
-/* 卡片内容纵向布局，元信息置底，保证同行卡片对齐 */
-.case-card :deep(.el-card__body) {
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-  height: 100%;
-}
-
-.case-card:hover {
-  transform: translateY(-2px);
-  border-color: var(--brand-primary-light) !important;
-  box-shadow: var(--brand-shadow-hover) !important;
-}
-
-/* 顶部类型色条：把类型信息放到卡片边缘，替代满色标签 */
-.type-bar {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 3px;
-}
-
-.empty-card {
-  grid-column: 1 / -1;
-}
-
-.card-top {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 12px;
-}
-
-.card-top-right {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-/* 类型徽章：浅底彩字 */
-.type-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 3px 9px;
-  border-radius: var(--brand-radius-sm);
-  font-size: 12px;
-  font-weight: 500;
-  line-height: 18px;
-  white-space: nowrap;
-}
-
-.card-actions {
-  display: flex;
-  gap: 2px;
-  opacity: 0;
-  transition: opacity 0.2s ease;
-}
-
-.case-card:hover .card-actions {
-  opacity: 1;
-}
-
-.card-title {
-  margin: 0 0 8px;
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--brand-text-main);
-  line-height: 1.4;
-}
-
-.card-content {
-  margin: 0 0 12px;
-  color: var(--brand-text-sub);
-  font-size: 13px;
-  line-height: 1.75;
-  display: -webkit-box;
-  -webkit-line-clamp: 3;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  flex: 1;
-}
-
-/* 防范提示：弱化成一行，不再用灰色块 */
-.card-tip {
-  display: flex;
-  gap: 6px;
-  margin-bottom: 12px;
-  font-size: 12px;
-  line-height: 1.6;
-  color: var(--brand-text-regular);
-}
-
-.tip-icon {
-  flex-shrink: 0;
-  margin-top: 2px;
-  color: var(--brand-warning);
-}
-
-.tip-text {
-  display: -webkit-box;
-  -webkit-line-clamp: 1;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-
-/* 卡片元信息 */
-.card-meta {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  margin-top: auto;
-  padding-top: 12px;
-  border-top: 1px solid var(--brand-border-color-lighter);
-  font-size: 12px;
-  color: var(--brand-text-sub);
-}
-
-.meta-item {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-}
-
-.meta-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-}
-
-/* 详情弹窗 */
-.detail-type-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 3px 9px;
-  border-radius: var(--brand-radius-sm);
-  font-size: 12px;
-  font-weight: 500;
-}
-
-.detail-head h3 {
-  margin: 8px 0 0;
-  font-size: 18px;
-  color: #303133;
-}
-
-.detail-section {
-  margin-bottom: 16px;
-}
-
-/* 话术拆解：命中可疑话术的汇总与正文标记 */
-.risk-panel {
-  margin-bottom: 18px;
-  padding: 12px 14px;
-  border: 1px solid #fde2e2;
-  background: #fef7f7;
-  border-radius: var(--brand-radius);
-}
-
-.risk-head {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--brand-danger);
-}
-
-.risk-tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 10px;
-}
-
-.risk-tag {
-  padding: 2px 8px;
-  font-size: 12px;
-  line-height: 18px;
-  color: #c45656;
-  background: #fdecec;
-  border-radius: 4px;
-}
-
-.detail-text :deep(.risk-mark) {
-  padding: 0 2px;
-  color: #c45656;
-  background: #ffecec;
-  border-bottom: 1px dashed #f56c6c;
-  border-radius: 2px;
-}
-
-.detail-section h4 {
-  margin: 0 0 8px;
-  font-size: 14px;
-  color: #303133;
-  font-weight: 600;
-}
-
-.detail-text {
-  margin: 0;
-  line-height: 1.7;
-  color: #606266;
-  font-size: 13px;
-  white-space: pre-wrap;
-}
-
-.tips-box {
-  background: #ecf5ff;
-  border-left: 3px solid #409eff;
-  padding: 12px 14px;
-  border-radius: 4px;
-}
-
-.tips-box h4 {
-  color: #409eff;
-}
-
-@media (max-width: 768px) {
-  .cases-grid {
-    grid-template-columns: 1fr;
-  }
-}
-
-.cases-pagination {
-  grid-column: 1 / -1;
-  display: flex;
-  justify-content: center;
-  padding: 4px 0 8px;
-}
+@import './cases-style.css';
 </style>

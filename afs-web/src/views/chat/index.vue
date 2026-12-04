@@ -74,14 +74,13 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Search, Phone, Lock, Expand, Plus } from '@element-plus/icons-vue'
 import { getChatSessions, getSessionMessages, deleteSession as deleteSessionApi, renameSession as renameSessionApi } from '@/api/chat'
-import { handleAuthExpired } from '@/utils/request'
-import { parseSseLine, SseLineReader } from '@/utils/sse'
 import SessionList from '@/components/business/SessionList.vue'
 import MessageBubble from '@/components/business/MessageBubble.vue'
 import ChatInput from '@/components/business/ChatInput.vue'
 import QuickQuestions from '@/components/business/QuickQuestions.vue'
 import ContentSkeleton from '@/components/common/ContentSkeleton.vue'
 import { useUserStore } from '@/stores/user'
+import { useChatStream } from '@/composables/useChatStream'
 
 const route = useRoute()
 const router = useRouter()
@@ -91,7 +90,6 @@ const sessionId = ref(null)
 const sessions = ref([])
 const messages = ref([])
 const inputMessage = ref('')
-const loading = ref(false)
 // 历史消息加载中：用于首屏骨架屏，避免切换会话时闪空
 const historyLoading = ref(false)
 const messagesContainer = ref(null)
@@ -101,11 +99,6 @@ const mode = ref('chat')
 const isMobile = ref(false)
 const sessionDrawerOpen = ref(false)
 let chatMediaQuery = null
-let abortController = null
-// 每次 sendMessage 自增的请求 ID，用于 finally 守卫：防止被中断的旧流
-// 回来把新流的 loading 状态错误复位（模块级 abortController 引用比较太脆弱，
-// 在 async/await 时序下容易因为边界场景意外失配）
-let currentRequestId = 0
 
 const questionGroups = [
   {
@@ -178,11 +171,9 @@ const loadHistory = async (id) => {
       return {
         ...m,
         sources,
-        // 历史消息没有来源记录时，按"未引用知识库"展示
         noEvidence: m.role === 'assistant' && !m.sources,
         degraded: m.degraded === true,
         showSources: false,
-        // 历史消息不落库工具过程，只恢复最终回答
         steps: [],
         risk: null,
         agentMode: mode.value === 'agent'
@@ -228,7 +219,6 @@ const closeSessionDrawer = () => {
   sessionDrawerOpen.value = false
 }
 
-// 移动端选择/新建后自动收起抽屉
 const handleSelectSession = (id) => {
   selectSession(id)
   closeSessionDrawer()
@@ -291,111 +281,48 @@ const scrollToBottom = () => {
   })
 }
 
-const sendMessage = async (content) => {
-  if (!content || loading.value) return
-  if (!userStore.isLoggedIn) {
-    ElMessage.warning('请先登录')
-    return
-  }
-
-  // 自增请求 ID，finally 用它判断自己是不是当前活动的请求
-  const myRequestId = ++currentRequestId
-  loading.value = true
-
-  try {
-    const params = {
-      content: content,
-      sessionId: sessionId.value
-    }
-
-    messages.value.push({ role: 'user', content: content, createTime: new Date() })
-    scrollToBottom()
-
-    const assistantMessage = {
-      role: 'assistant',
-      content: '',
-      sources: [],
-      noEvidence: false,
-      degraded: false,
-      stopped: false,
-      showSources: false,
-      // 深度研判的工具调用过程与风险徽章
-      steps: [],
-      risk: null,
-      agentMode: mode.value === 'agent'
-    }
-    const assistantIndex = messages.value.length
-    messages.value.push(assistantMessage)
-
-    const controller = new AbortController()
-    abortController = controller
-    const endpoint = mode.value === 'agent' ? '/api/chat/agent/stream' : '/api/chat/send'
-    const response = await fetch(endpoint, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${userStore.token}`
-      },
-      body: JSON.stringify(params),
-      signal: controller.signal
-    })
-
-    if (response.status === 401) {
-      // 尝试读取后端返回的提示消息（SSE 流的 body 可能有 JSON message 字段）
-      let serverMessage = ''
-      try {
-        const text = await response.clone().text()
-        const parsed = JSON.parse(text)
-        serverMessage = parsed.message || ''
-      } catch {
-        // body 不是 JSON 或读取失败，留给 handleAuthExpired 用默认值
+// ------- SSE 流式发送与解析（composable） -------
+const { loading, sendMessage, stopGeneration, interruptGeneration } = useChatStream({
+  getEndpoint: () => mode.value === 'agent' ? '/api/chat/agent/stream' : '/api/chat/send',
+  getToken: () => userStore.token,
+  getIsLoggedIn: () => userStore.isLoggedIn,
+  getSessionId: () => sessionId.value,
+  handlers: {
+    onUserMessage(content) {
+      messages.value.push({ role: 'user', content, createTime: new Date() })
+      scrollToBottom()
+      const assistantMessage = {
+        role: 'assistant',
+        content: '',
+        sources: [],
+        noEvidence: false,
+        degraded: false,
+        stopped: false,
+        showSources: false,
+        steps: [],
+        risk: null,
+        agentMode: mode.value === 'agent'
       }
-      handleAuthExpired(serverMessage)
-      return
-    }
-    if (!response.ok) {
-      throw new Error('请求失败')
-    }
+      const idx = messages.value.length
+      messages.value.push(assistantMessage)
+      return idx
+    },
+    onEvent(json, idx) {
+      const last = messages.value[idx]
+      if (!last) return
 
-    const streamReader = response.body.getReader()
-    const decoder = new TextDecoder()
-    const lineReader = new SseLineReader()
-    let sessionIdReceived = null
+      if (json.sources) last.sources = json.sources
+      if (json.noEvidence !== undefined) last.noEvidence = json.noEvidence
+      if (json.degraded) last.degraded = true
 
-    const handleLine = (line) => {
-      // 解析逻辑已纯函数化到 @/utils/sse，保证单测可覆盖
-      const result = parseSseLine(line)
-      if (!result || result.type === 'done') return
-      const json = result.payload
-
-      if (json.sessionId) {
-        sessionIdReceived = json.sessionId
-      }
-      if (json.sources) {
-        messages.value[assistantIndex].sources = json.sources
-      }
-      // 后端完成来源门控后下发：无可引用来源时前端展示"未引用知识库"提示
-      if (json.noEvidence !== undefined) {
-        messages.value[assistantIndex].noEvidence = json.noEvidence
-      }
-      // 降级回复：本条不是模型生成。若仍有达标来源，后端会紧随其后下发 sources，
-      // 前端据此展示"知识库原文摘录"，因此此处不清空来源
-      if (json.degraded) {
-        messages.value[assistantIndex].degraded = true
-      }
-      // 深度研判过程事件：工具开始/结束与风险等级
+      // 深度研判工具调用过程
       if (json.type === 'tool_start') {
-        const target = messages.value[assistantIndex]
-        target.steps = [...(target.steps || []), {
-          name: json.tool,
-          args: json.args,
-          status: 'running',
-          summary: ''
+        last.steps = [...(last.steps || []), {
+          name: json.tool, args: json.args, status: 'running', summary: ''
         }]
       }
       if (json.type === 'tool_result') {
-        const target = messages.value[assistantIndex]
-        const step = [...(target.steps || [])].reverse()
+        const step = [...(last.steps || [])].reverse()
           .find(s => s.name === json.tool && s.status === 'running')
         if (step) {
           step.status = 'done'
@@ -404,86 +331,32 @@ const sendMessage = async (content) => {
         }
       }
       if (json.type === 'risk') {
-        messages.value[assistantIndex].risk = {
-          level: json.level,
-          score: json.score,
-          signals: json.signals || []
-        }
+        last.risk = { level: json.level, score: json.score, signals: json.signals || [] }
       }
       if (json.content) {
-        messages.value[assistantIndex].content += json.content
+        last.content += json.content
+        // 只有滚动条接近底部时自动跟随新内容
         const container = messagesContainer.value
         if (container) {
           const isAtBottom = container.scrollTop + container.clientHeight >= container.scrollHeight - 20
-          if (isAtBottom) {
-            scrollToBottom()
-          }
+          if (isAtBottom) scrollToBottom()
         }
       }
-    }
-
-    while (true) {
-      const { done, value } = await streamReader.read()
-      if (done) break
-
-      const chunk = decoder.decode(value, { stream: true })
-      for (const line of lineReader.feed(chunk)) {
-        handleLine(line)
-      }
-    }
-
-    // 流结束后可能残留最后一段（无 \n 结尾）
-    const tail = lineReader.flush()
-    if (tail) {
-      handleLine(tail)
-    }
-
-    if (sessionIdReceived) {
-      sessionId.value = sessionIdReceived
-      await loadSessions()
-    }
-  } catch (e) {
-    if (e.name !== 'AbortError') {
-      ElMessage.error('发送失败')
+    },
+    onSessionIdReceived(newSessionId) {
+      sessionId.value = newSessionId
+      loadSessions()
+    },
+    onError() {
       const last = messages.value[messages.value.length - 1]
       if (last && last.role === 'assistant' && !last.content) {
         last.content = '回答失败，请稍后重试。'
       }
     }
-  } finally {
-    // 只有当前请求仍是最新的那个，才复位 loading：
-    // 如果中间用户点了新对话/切换会话（interruptGeneration 会 abort 旧流），
-    // 或紧接着发了新问题（currentRequestId 被自增到 myRequestId+1），
-    // 这里必须跳过复位，避免覆盖新流的 loading=true 状态
-    if (myRequestId === currentRequestId) {
-      loading.value = false
-      abortController = null
-    }
   }
-}
+})
 
-// 中止在途生成流并复位 loading，用于切换会话/点新对话时立即响应
-const interruptGeneration = () => {
-  abortController?.abort()
-  abortController = null
-  loading.value = false
-}
-
-const stopGeneration = () => {
-  const last = messages.value[messages.value.length - 1]
-  if (last && last.role === 'assistant') {
-    if (last.content) {
-      last.stopped = true
-    } else {
-      last.content = '已停止生成。'
-    }
-  }
-  abortController?.abort()
-}
-
-const sendQuickQuestion = (question) => {
-  sendMessage(question)
-}
+const sendQuickQuestion = (question) => sendMessage(question)
 
 // 重新生成：定位该回答对应的用户问题，截断其后的消息后重新发送
 const regenerate = (index) => {
@@ -538,6 +411,8 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
+@import './chat-mobile.css';
+
 .chat-page {
   height: 100vh;
 }
@@ -611,69 +486,5 @@ onUnmounted(() => {
 
 .chat-mobile-bar {
   display: none;
-}
-
-@media (max-width: 767px) {
-  .chat-sidebar-wrap {
-    position: fixed;
-    top: 0;
-    left: 0;
-    height: 100vh;
-    z-index: 1600;
-    transform: translateX(-100%);
-    transition: transform 0.28s ease;
-  }
-
-  .chat-sidebar-wrap.mobile-open {
-    transform: translateX(0);
-    box-shadow: 2px 0 12px rgba(0, 0, 0, 0.28);
-  }
-
-  .chat-mask {
-    position: fixed;
-    inset: 0;
-    z-index: 1500;
-    background: rgba(0, 0, 0, 0.45);
-  }
-
-  .chat-mobile-bar {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 8px 12px;
-    border-bottom: 1px solid var(--brand-border-color-lighter);
-    background: var(--brand-bg-card);
-  }
-
-  .chat-mobile-bar .mobile-btn {
-    color: var(--brand-text-regular);
-  }
-
-  .chat-mobile-bar .mobile-title {
-    flex: 1;
-    min-width: 0;
-    text-align: center;
-    font-size: 14px;
-    color: var(--brand-text-main);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .chat-messages {
-    padding: 16px;
-  }
-
-  .chat-mode-bar {
-    padding: 10px 16px 0;
-  }
-
-  .mode-hint {
-    display: none;
-  }
-
-  .chat-input {
-    padding: 10px 12px 14px;
-  }
 }
 </style>
