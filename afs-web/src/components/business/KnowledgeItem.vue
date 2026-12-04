@@ -69,7 +69,6 @@ const categoryTagType = computed(() => {
 
 const statusTagType = computed(() => {
   const map = {
-    'DRAFT': 'info',
     'PENDING_REVIEW': 'warning',
     'ACTIVE': 'success',
     'REJECTED': 'danger'

@@ -71,10 +71,10 @@
     </el-card>
 
     <!-- 字典类型对话框 -->
-    <el-dialog v-model="typeDialogVisible" :title="isEditType ? '编辑字典类型' : '新增字典类型'" width="500px">
+    <el-dialog v-model="typeDialogVisible" title="新增字典类型" width="500px">
       <el-form :model="typeForm" label-width="100px">
         <el-form-item label="编码">
-          <el-input v-model="typeForm.dictCode" :disabled="isEditType" placeholder="请输入字典编码" />
+          <el-input v-model="typeForm.dictCode" placeholder="请输入字典编码" />
         </el-form-item>
         <el-form-item label="名称">
           <el-input v-model="typeForm.dictName" placeholder="请输入字典名称" />
@@ -129,18 +129,18 @@
 </template>
 
 <script setup>
-import request from '@/utils/request'
+
 import { ref, onMounted } from 'vue'
 import PageHeader from '@/components/common/PageHeader.vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus, Refresh, Edit, Delete } from '@element-plus/icons-vue'
+import { getDictTypes, getDictItems, addDictType, addDictItem, updateDictItem, deleteDictItem } from '@/api/dict'
 
 const dictTypes = ref([])
 const dictItems = ref([])
 const currentType = ref(null)
 const typeDialogVisible = ref(false)
 const itemDialogVisible = ref(false)
-const isEditType = ref(false)
 const isEditItem = ref(false)
 const saving = ref(false)
 const itemLoading = ref(false)
@@ -163,7 +163,7 @@ const itemForm = ref({
 
 const loadDictTypes = async () => {
   try {
-    const res = await request.get('/sys/dict/types')
+    const res = await getDictTypes()
     if (res.success) {
       dictTypes.value = res.data
       if (dictTypes.value.length > 0 && !currentType.value) {
@@ -180,7 +180,7 @@ const loadDictItems = async () => {
   if (!currentType.value) return
   itemLoading.value = true
   try {
-    const res = await request.get(`/sys/dict/${currentType.value.dictCode}`)
+    const res = await getDictItems(currentType.value.dictCode)
     if (res.success) {
       dictItems.value = res.data
     }
@@ -192,7 +192,6 @@ const loadDictItems = async () => {
 }
 
 const handleAddType = () => {
-  isEditType.value = false
   typeForm.value = {
     dictCode: '',
     dictName: '',
@@ -229,7 +228,7 @@ const handleDeleteItem = async (row) => {
       cancelButtonText: '取消',
       type: 'warning'
     })
-    await request.delete(`/sys/dict/item/${row.id}`)
+    await deleteDictItem(row.id)
     ElMessage.success('删除成功')
     loadDictItems()
   } catch (error) {
@@ -246,11 +245,7 @@ const handleSaveType = async () => {
   }
   saving.value = true
   try {
-    if (isEditType.value) {
-      await request.put(`/sys/dict/type/${typeForm.value.id}`, typeForm.value)
-    } else {
-      await request.post('/sys/dict/type', typeForm.value)
-    }
+    await addDictType(typeForm.value)
     ElMessage.success('保存成功')
     typeDialogVisible.value = false
     loadDictTypes()
@@ -273,9 +268,9 @@ const handleSaveItem = async () => {
       dictCode: currentType.value.dictCode
     }
     if (isEditItem.value) {
-      await request.put(`/sys/dict/item/${itemForm.value.id}`, data)
+      await updateDictItem(itemForm.value.id, data)
     } else {
-      await request.post('/sys/dict/item', data)
+      await addDictItem(data)
     }
     ElMessage.success('保存成功')
     itemDialogVisible.value = false

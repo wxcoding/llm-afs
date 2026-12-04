@@ -8,7 +8,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 /**
  * CORS 策略回归测试
  *
- * 断言全部 9 个 Controller 类均未标注 {@code @CrossOrigin}，
+ * 断言全部 8 个 Controller 类均未标注 {@code @CrossOrigin}，
  * CORS 统一交由 WebConfig 全局白名单（allowedOriginPatterns + allowCredentials）处理。
  *
  * 修复前 5 个类带注解，该测试失败；修复后通过。
@@ -17,7 +17,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class CorsPolicyTest {
 
-    /** 全部 9 个 Controller 类全名（不含重复，覆盖所有模块） */
+    /** 全部 8 个 Controller 类全名（不含重复，覆盖所有模块） */
     private static final String[] CONTROLLER_CLASSES = {
             "com.afs.module.user.controller.UserController",
             "com.afs.module.knowledge.controller.KnowledgeController",
@@ -26,7 +26,6 @@ class CorsPolicyTest {
             "com.afs.module.agent.controller.AgentChatController",
             "com.afs.module.eval.controller.EvalController",
             "com.afs.module.stats.controller.StatsController",
-            "com.afs.module.sysconfig.controller.SystemConfigController",
             "com.afs.module.system.controller.SysDictController"
     };
 

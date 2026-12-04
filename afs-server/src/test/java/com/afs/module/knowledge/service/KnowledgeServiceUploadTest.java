@@ -4,9 +4,6 @@ import com.afs.exception.BusinessException;
 import com.afs.module.knowledge.entity.Knowledge;
 import com.afs.module.knowledge.mapper.KnowledgeAuditMapper;
 import com.afs.module.knowledge.mapper.KnowledgeMapper;
-import com.afs.module.knowledge.mapper.KnowledgeTagMapper;
-import com.afs.module.knowledge.mapper.KnowledgeTagRelationMapper;
-import com.afs.module.knowledge.mapper.KnowledgeVersionMapper;
 import com.afs.module.knowledge.vo.BatchUploadResultVO;
 import com.afs.module.rag.ingestion.RagIngestionDispatcher;
 import com.afs.module.rag.ingestion.RagIngestionService;
@@ -48,12 +45,6 @@ class KnowledgeServiceUploadTest {
 
     @Mock
     private KnowledgeMapper knowledgeMapper;
-    @Mock
-    private KnowledgeTagMapper tagMapper;
-    @Mock
-    private KnowledgeTagRelationMapper tagRelationMapper;
-    @Mock
-    private KnowledgeVersionMapper versionMapper;
     @Mock
     private KnowledgeAuditMapper auditMapper;
     @Mock

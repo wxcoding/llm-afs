@@ -156,14 +156,7 @@ import { useUserStore } from '@/stores/user'
 import { getStats } from '@/api/stats'
 import { getAllCases } from '@/api/cases'
 import { getAllKnowledge } from '@/api/knowledge'
-
-// 与案例分析页保持一致的骗术类型配色
-const TYPE_COLORS = {
-  电信诈骗: '#f56c6c',
-  网络诈骗: '#e6a23c',
-  情感诈骗: '#06b6d4',
-  投资诈骗: '#7c6cf5'
-}
+import { getScamTypeColor } from '@/utils/scamTypes'
 
 const hotQuestions = [
   '遇到诈骗怎么办？',
@@ -197,7 +190,7 @@ const metrics = computed(() => [
 
 const totalCases = computed(() => caseList.value.length)
 
-const typeColor = type => TYPE_COLORS[type] || '#909399'
+const typeColor = getScamTypeColor
 
 const typeRows = computed(() => {
   const total = caseList.value.length

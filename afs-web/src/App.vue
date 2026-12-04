@@ -54,10 +54,6 @@
               <el-icon><Setting /></el-icon>
               <span>系统配置</span>
             </template>
-            <el-menu-item index="/config">
-              <el-icon><Cpu /></el-icon>
-              <span>模型配置</span>
-            </el-menu-item>
             <el-menu-item index="/config/dict">
               <el-icon><Notebook /></el-icon>
               <span>数据字典</span>
@@ -134,7 +130,6 @@ import {
   DocumentChecked,
   FolderOpened,
   Setting,
-  Cpu,
   Notebook,
   User,
   Expand,

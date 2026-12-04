@@ -117,7 +117,6 @@ const router = useRouter()
 const userStore = useUserStore()
 const isRegister = ref(false)
 const loading = ref(false)
-const formRef = ref(null)
 const form = ref({
   username: '',
   password: ''
@@ -128,9 +127,6 @@ const switchMode = () => {
   if (isRegister.value) {
     form.value.username = ''
     form.value.password = ''
-    if (formRef.value) {
-      formRef.value.clearValidate()
-    }
   }
 }
 

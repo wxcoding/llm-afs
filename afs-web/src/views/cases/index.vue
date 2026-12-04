@@ -230,7 +230,8 @@ import PageHeader from '@/components/common/PageHeader.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import SemanticResultList from '@/components/business/SemanticResultList.vue'
 import ContentSkeleton from '@/components/common/ContentSkeleton.vue'
-import { getVectorStatusPresentation } from '@/utils/vectorStatus'
+import { getVectorStatusPresentation, getVectorDotColor } from '@/utils/vectorStatus'
+import { getScamTypeColor } from '@/utils/scamTypes'
 
 // 管理员可直接发布；普通用户新增走审核
 const userStore = useUserStore()
@@ -251,10 +252,10 @@ const openCaseFromQuery = () => {
 
 // 类型元信息：统一驱动徽章配色与图标
 const typeMeta = {
-  电信诈骗: { color: '#f56c6c', icon: Phone },
-  网络诈骗: { color: '#e6a23c', icon: Connection },
-  情感诈骗: { color: '#06b6d4', icon: ChatDotRound },
-  投资诈骗: { color: '#7c6cf5', icon: TrendCharts }
+  电信诈骗: { icon: Phone },
+  网络诈骗: { icon: Connection },
+  情感诈骗: { icon: ChatDotRound },
+  投资诈骗: { icon: TrendCharts }
 }
 
 const caseStatusPresentation = status => {
@@ -267,13 +268,10 @@ const caseStatusPresentation = status => {
   return map[status] || { text: status, tagType: 'info' }
 }
 
-const typeColor = type => typeMeta[type]?.color || '#909399'
+const typeColor = getScamTypeColor
 
 // 向量化状态在卡片底部用色点表示，弱化标签噪音
-const vectorDotColor = status => {
-  const map = { SUCCESS: '#67c23a', PROCESSING: '#e6a23c', FAILED: '#f56c6c', PENDING: '#909399' }
-  return map[status] || '#909399'
-}
+const vectorDotColor = getVectorDotColor
 
 const formatDate = time => {
   if (!time) return ''

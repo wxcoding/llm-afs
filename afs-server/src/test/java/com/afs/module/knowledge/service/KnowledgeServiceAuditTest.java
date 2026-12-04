@@ -4,12 +4,8 @@ import com.afs.enums.KnowledgeStatus;
 import com.afs.exception.BusinessException;
 import com.afs.module.knowledge.entity.Knowledge;
 import com.afs.module.knowledge.entity.KnowledgeAudit;
-import com.afs.module.knowledge.entity.KnowledgeVersion;
 import com.afs.module.knowledge.mapper.KnowledgeAuditMapper;
 import com.afs.module.knowledge.mapper.KnowledgeMapper;
-import com.afs.module.knowledge.mapper.KnowledgeTagMapper;
-import com.afs.module.knowledge.mapper.KnowledgeTagRelationMapper;
-import com.afs.module.knowledge.mapper.KnowledgeVersionMapper;
 import com.afs.module.rag.ingestion.RagIngestionDispatcher;
 import com.afs.module.rag.ingestion.RagIngestionService;
 import com.afs.module.rag.search.RagSearchService;
@@ -25,7 +21,6 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
@@ -37,25 +32,17 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /**
- * KnowledgeService 版本控制与审核流程单元测试
+ * KnowledgeService 审核流程单元测试
  *
- * 版本控制覆盖：保存版本、版本历史查询、回滚（版本不存在返回 null、
- * ACTIVE/非 ACTIVE 知识回滚后均派发 MQ 入库任务，由消费者决定重建或清除索引）。
- * 审核流程覆盖：提交审核（新增/修改/知识不存在三分支）、待审核列表、
+ * 覆盖：提交审核（新增/修改/知识不存在三分支）、待审核列表、
  * 审核通过（记录不存在、关联已有知识、新增知识、派发失败静默四分枝）、
  * 审核拒绝（记录不存在、知识置 REJECTED、知识缺失三分支）。
  */
 @ExtendWith(MockitoExtension.class)
-class KnowledgeServiceVersionAuditTest {
+class KnowledgeServiceAuditTest {
 
     @Mock
     private KnowledgeMapper knowledgeMapper;
-    @Mock
-    private KnowledgeTagMapper tagMapper;
-    @Mock
-    private KnowledgeTagRelationMapper tagRelationMapper;
-    @Mock
-    private KnowledgeVersionMapper versionMapper;
     @Mock
     private KnowledgeAuditMapper auditMapper;
     @Mock
@@ -67,128 +54,6 @@ class KnowledgeServiceVersionAuditTest {
 
     @InjectMocks
     private KnowledgeService knowledgeService;
-
-    // ==================== 版本控制 ====================
-
-    // 保存版本：字段完整落库
-    @Test
-    void saveVersion_insertsWithAllFields() {
-        KnowledgeVersion version = knowledgeService.saveVersion(1L, "标题", "内容", "修改摘要", 7L);
-
-        ArgumentCaptor<KnowledgeVersion> captor = ArgumentCaptor.forClass(KnowledgeVersion.class);
-        verify(versionMapper).insert(captor.capture());
-        KnowledgeVersion inserted = captor.getValue();
-        assertEquals(1L, inserted.getKnowledgeId());
-        assertEquals("标题", inserted.getTitle());
-        assertEquals("内容", inserted.getContent());
-        assertEquals("修改摘要", inserted.getChangeSummary());
-        assertEquals(7L, inserted.getOperatorId());
-        assertNotNull(inserted.getCreateTime());
-        assertSame(inserted, version);
-    }
-
-    // 查询版本历史透传 mapper 结果
-    @Test
-    void getVersionHistory_returnsMapperList() {
-        List<KnowledgeVersion> expected = List.of(new KnowledgeVersion());
-        when(versionMapper.selectList(any())).thenReturn(expected);
-
-        assertSame(expected, knowledgeService.getVersionHistory(1L));
-    }
-
-    // 回滚：版本不存在返回 null，且不触碰知识与向量库
-    @Test
-    void rollbackToVersion_versionNotFound_returnsNull() {
-        when(versionMapper.selectById(9L)).thenReturn(null);
-
-        assertNull(knowledgeService.rollbackToVersion(9L));
-        verifyNoInteractions(knowledgeMapper, ragIngestionService, ragIngestionDispatcher);
-    }
-
-    // 回滚：目标版本所属知识已被删除时抛业务 404，不写快照、不派发
-    @Test
-    void rollbackToVersion_knowledgeDeleted_throwsNotFound() {
-        KnowledgeVersion target = new KnowledgeVersion();
-        target.setKnowledgeId(9L);
-        when(versionMapper.selectById(100L)).thenReturn(target);
-        when(knowledgeMapper.selectById(9L)).thenReturn(null);
-
-        BusinessException exception = assertThrows(BusinessException.class,
-                () -> knowledgeService.rollbackToVersion(100L));
-
-        assertEquals(HttpStatus.NOT_FOUND, exception.getStatus());
-        assertEquals("知识不存在，无法回滚", exception.getMessage());
-        verify(versionMapper, never()).insert(any(KnowledgeVersion.class));
-        verify(knowledgeMapper, never()).updateById(any(Knowledge.class));
-        verifyNoInteractions(ragIngestionService, ragIngestionDispatcher);
-    }
-
-    // 回滚：ACTIVE 知识先存当前版本再恢复目标内容，并派发入库任务重建索引
-    @Test
-    void rollbackToVersion_activeKnowledge_savesHistoryAndResyncs() {
-        KnowledgeVersion target = new KnowledgeVersion();
-        target.setKnowledgeId(1L);
-        target.setTitle("旧标题");
-        target.setContent("旧内容");
-        when(versionMapper.selectById(100L)).thenReturn(target);
-
-        Knowledge knowledge = new Knowledge();
-        knowledge.setId(1L);
-        knowledge.setTitle("当前标题");
-        knowledge.setCategory("分类");
-        knowledge.setContent("当前内容");
-        knowledge.setStatus(KnowledgeStatus.ACTIVE.getCode());
-        when(knowledgeMapper.selectById(1L)).thenReturn(knowledge);
-
-        KnowledgeVersion result = knowledgeService.rollbackToVersion(100L);
-
-        assertSame(target, result);
-        // 回滚前将当前状态保存为历史版本
-        verify(versionMapper).insert(any(KnowledgeVersion.class));
-        // 知识内容恢复到目标版本
-        ArgumentCaptor<Knowledge> captor = ArgumentCaptor.forClass(Knowledge.class);
-        verify(knowledgeMapper).updateById(captor.capture());
-        assertEquals("旧标题", captor.getValue().getTitle());
-        assertEquals("旧内容", captor.getValue().getContent());
-        // ACTIVE 状态派发 MQ 入库任务（先删后建由消费者完成）
-        verify(ragIngestionDispatcher).dispatchKnowledgeUpsert(1L);
-    }
-
-    // 回滚：非 ACTIVE 知识恢复内容后同样派发任务，索引清除由消费者负责
-    @Test
-    void rollbackToVersion_nonActiveKnowledge_dispatchesUpsert() {
-        KnowledgeVersion target = new KnowledgeVersion();
-        target.setKnowledgeId(1L);
-        target.setTitle("旧标题");
-        target.setContent("旧内容");
-        when(versionMapper.selectById(100L)).thenReturn(target);
-
-        Knowledge knowledge = new Knowledge();
-        knowledge.setId(1L);
-        knowledge.setStatus(KnowledgeStatus.PENDING_REVIEW.getCode());
-        when(knowledgeMapper.selectById(1L)).thenReturn(knowledge);
-
-        knowledgeService.rollbackToVersion(100L);
-
-        // 非 ACTIVE 状态同样派发任务，索引清除由消费者负责
-        verify(ragIngestionDispatcher).dispatchKnowledgeUpsert(1L);
-        verify(ragIngestionService, never()).addKnowledgeDocument(any(), any(), any(), any());
-    }
-
-    // 回滚的历史记录摘要包含目标版本 ID
-    @Test
-    void rollbackToVersion_historySummaryMentionsVersionId() {
-        KnowledgeVersion target = new KnowledgeVersion();
-        target.setKnowledgeId(1L);
-        when(versionMapper.selectById(100L)).thenReturn(target);
-        when(knowledgeMapper.selectById(1L)).thenReturn(new Knowledge());
-
-        knowledgeService.rollbackToVersion(100L);
-
-        ArgumentCaptor<KnowledgeVersion> captor = ArgumentCaptor.forClass(KnowledgeVersion.class);
-        verify(versionMapper).insert(captor.capture());
-        assertEquals("回滚到版本 100", captor.getValue().getChangeSummary());
-    }
 
     // ==================== 审核流程 ====================
 

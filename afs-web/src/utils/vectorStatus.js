@@ -17,3 +17,13 @@ export const getVectorStatusPresentation = status =>
 
 export const isVectorStatusInProgress = status =>
   status === VECTOR_STATUS.PENDING || status === VECTOR_STATUS.PROCESSING
+
+/**
+ * 向量化状态对应的指示点颜色
+ */
+export const getVectorDotColor = status => ({
+  SUCCESS: '#67c23a',
+  PROCESSING: '#e6a23c',
+  FAILED: '#f56c6c',
+  PENDING: '#909399'
+}[status] || '#909399')

@@ -4,12 +4,8 @@ import com.afs.enums.KnowledgeStatus;
 import com.afs.enums.VectorStatus;
 import com.afs.exception.BusinessException;
 import com.afs.module.knowledge.entity.Knowledge;
-import com.afs.module.knowledge.entity.KnowledgeTagRelation;
 import com.afs.module.knowledge.mapper.KnowledgeAuditMapper;
 import com.afs.module.knowledge.mapper.KnowledgeMapper;
-import com.afs.module.knowledge.mapper.KnowledgeTagMapper;
-import com.afs.module.knowledge.mapper.KnowledgeTagRelationMapper;
-import com.afs.module.knowledge.mapper.KnowledgeVersionMapper;
 import com.afs.module.rag.ingestion.RagIngestionDispatcher;
 import com.afs.module.rag.ingestion.RagIngestionService;
 import com.afs.module.rag.search.RagSearchService;
@@ -53,12 +49,6 @@ class KnowledgeServiceCrudTest {
 
     @Mock
     private KnowledgeMapper knowledgeMapper;
-    @Mock
-    private KnowledgeTagMapper tagMapper;
-    @Mock
-    private KnowledgeTagRelationMapper tagRelationMapper;
-    @Mock
-    private KnowledgeVersionMapper versionMapper;
     @Mock
     private KnowledgeAuditMapper auditMapper;
     @Mock
@@ -128,11 +118,11 @@ class KnowledgeServiceCrudTest {
         assertEquals(KnowledgeStatus.ACTIVE.getCode(), result.getStatus());
     }
 
-    // 草稿状态新增不同步向量库
+    // 非 ACTIVE 状态新增不同步向量库
     @Test
-    void addKnowledge_draftStatus_skipsVectorSync() {
+    void addKnowledge_nonActiveStatus_skipsVectorSync() {
         Knowledge knowledge = new Knowledge();
-        knowledge.setStatus(KnowledgeStatus.DRAFT.getCode());
+        knowledge.setStatus(KnowledgeStatus.PENDING_REVIEW.getCode());
         knowledge.setContent("内容");
 
         knowledgeService.addKnowledge(knowledge);
@@ -210,21 +200,12 @@ class KnowledgeServiceCrudTest {
         verify(knowledgeMapper).deleteById(3L);
     }
 
-    // 删除知识：级联清理标签关系（逐个回退计数）、版本与审核记录
+    // 删除知识：级联清理审核记录
     @Test
-    void deleteKnowledge_cascadesTagRelationsVersionsAndAudits() {
-        KnowledgeTagRelation r1 = new KnowledgeTagRelation();
-        r1.setTagId(7L);
-        KnowledgeTagRelation r2 = new KnowledgeTagRelation();
-        r2.setTagId(8L);
-        when(tagRelationMapper.selectList(any())).thenReturn(List.of(r1, r2));
-
+    void deleteKnowledge_cascadesAudits() {
         knowledgeService.deleteKnowledge(3L);
 
         verify(ragIngestionService).deleteKnowledgeDocument(3L);
-        verify(tagMapper, times(2)).update(isNull(), any());
-        verify(tagRelationMapper).delete(any());
-        verify(versionMapper).delete(any());
         verify(auditMapper).delete(any());
         verify(knowledgeMapper).deleteById(3L);
     }
@@ -344,7 +325,7 @@ class KnowledgeServiceCrudTest {
     @Test
     void updateKnowledge_copiesFieldsOntoExistingEntity() {
         Knowledge existing = new Knowledge();
-        existing.setStatus(KnowledgeStatus.DRAFT.getCode());
+        existing.setStatus(KnowledgeStatus.PENDING_REVIEW.getCode());
         when(knowledgeMapper.selectById(2L)).thenReturn(existing);
 
         Knowledge update = new Knowledge();

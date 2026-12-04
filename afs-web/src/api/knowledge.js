@@ -14,10 +14,6 @@ export const searchKnowledge = (keyword) => {
   return request.get('/knowledge', { params: { keyword } })
 }
 
-export const getKnowledgeById = (id) => {
-  return request.get(`/knowledge/${id}`)
-}
-
 export const addKnowledge = (data) => {
   return request.post('/knowledge', data)
 }
@@ -52,51 +48,6 @@ export const uploadDocument = (file, category, title) => {
   return request.post('/knowledge/upload', formData, {
     headers: { 'Content-Type': 'multipart/form-data' }
   })
-}
-
-export const uploadDocumentsBatch = (files, category) => {
-  const formData = new FormData()
-  files.forEach(file => formData.append('files', file))
-  if (category) formData.append('category', category)
-  return request.post('/knowledge/upload/batch', formData, {
-    headers: { 'Content-Type': 'multipart/form-data' }
-  })
-}
-
-// ==================== 标签管理 ====================
-
-export const createTag = (data) => {
-  return request.post('/knowledge/tags', data)
-}
-
-export const getAllTags = () => {
-  return request.get('/knowledge/tags')
-}
-
-export const deleteTag = (tagId) => {
-  return request.delete(`/knowledge/tags/${tagId}`)
-}
-
-export const addTagToKnowledge = (knowledgeId, tagId) => {
-  return request.post(`/knowledge/tags/knowledge/${knowledgeId}`, null, { params: { tagId } })
-}
-
-export const removeTagFromKnowledge = (knowledgeId, tagId) => {
-  return request.delete(`/knowledge/tags/knowledge/${knowledgeId}`, { params: { tagId } })
-}
-
-export const getTagsForKnowledge = (knowledgeId) => {
-  return request.get(`/knowledge/tags/knowledge/${knowledgeId}`)
-}
-
-// ==================== 版本控制 ====================
-
-export const getVersionHistory = (knowledgeId) => {
-  return request.get(`/knowledge/versions/${knowledgeId}`)
-}
-
-export const rollbackToVersion = (versionId) => {
-  return request.post(`/knowledge/versions/${versionId}/rollback`)
 }
 
 // ==================== 审核流程 ====================

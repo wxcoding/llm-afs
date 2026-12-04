@@ -16,20 +16,12 @@ const storage = {
       return defaultValue
     }
   },
-  
+
   remove(key) {
     try {
       localStorage.removeItem(key)
     } catch (e) {
       console.error('Storage remove error:', e)
-    }
-  },
-  
-  clear() {
-    try {
-      localStorage.clear()
-    } catch (e) {
-      console.error('Storage clear error:', e)
     }
   }
 }

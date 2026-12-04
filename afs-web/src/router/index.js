@@ -11,7 +11,6 @@ const routes = [
   { path: '/audit', component: () => import('@/views/audit/index.vue'), meta: { title: '知识审核', admin: true } },
   { path: '/profile', component: () => import('@/views/user/profile/index.vue'), meta: { title: '个人中心' } },
   { path: '/users', component: () => import('@/views/user/management/index.vue'), meta: { title: '用户管理', admin: true } },
-  { path: '/config', component: () => import('@/views/config/index.vue'), meta: { title: '模型配置', admin: true } },
   { path: '/config/dict', component: () => import('@/views/dict/index.vue'), meta: { title: '数据字典', admin: true } },
   // 兼容旧路径
   { path: '/knowledge/audit', redirect: '/audit' }

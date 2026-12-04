@@ -5,21 +5,14 @@ import com.afs.enums.VectorStatus;
 import com.afs.exception.BusinessException;
 import com.afs.module.knowledge.entity.Knowledge;
 import com.afs.module.knowledge.entity.KnowledgeAudit;
-import com.afs.module.knowledge.entity.KnowledgeTag;
-import com.afs.module.knowledge.entity.KnowledgeTagRelation;
-import com.afs.module.knowledge.entity.KnowledgeVersion;
 import com.afs.module.knowledge.mapper.KnowledgeAuditMapper;
 import com.afs.module.knowledge.mapper.KnowledgeMapper;
-import com.afs.module.knowledge.mapper.KnowledgeTagMapper;
-import com.afs.module.knowledge.mapper.KnowledgeTagRelationMapper;
-import com.afs.module.knowledge.mapper.KnowledgeVersionMapper;
 import com.afs.module.knowledge.vo.BatchUploadResultVO;
 import com.afs.module.rag.ingestion.RagIngestionDispatcher;
 import com.afs.module.rag.ingestion.RagIngestionService;
 import com.afs.module.rag.search.RagSearchService;
 import com.afs.util.DocumentParser;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
-import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -37,8 +30,7 @@ import java.util.stream.Collectors;
 /**
  * 知识库服务类
  *
- * 负责知识库的增删改查、文档上传、向量同步等核心业务逻辑，
- * 以及标签管理、版本控制、审核流程等增强功能
+ * 负责知识库的增删改查、文档上传、向量同步、审核流程等核心业务逻辑
  *
  * @author guanwx
  */
@@ -49,15 +41,6 @@ public class KnowledgeService {
 
     /** 知识库条目 Mapper */
     private final KnowledgeMapper knowledgeMapper;
-
-    /** 知识库标签 Mapper */
-    private final KnowledgeTagMapper tagMapper;
-
-    /** 知识库与标签关联关系 Mapper */
-    private final KnowledgeTagRelationMapper tagRelationMapper;
-
-    /** 知识库版本记录 Mapper */
-    private final KnowledgeVersionMapper versionMapper;
 
     /** 知识库审核记录 Mapper */
     private final KnowledgeAuditMapper auditMapper;
@@ -152,8 +135,8 @@ public class KnowledgeService {
     /**
      * 删除知识库文档
      *
-     * <p>同一事务内删除向量索引（含 rag_chunk 账本）、标签关系（并回退标签计数）、
-     * 版本与审核记录以及知识库行，避免残留引用已删除条目的孤儿数据。</p>
+     * <p>同一事务内删除向量索引（含 rag_chunk 账本）、审核记录以及知识库行，
+     * 避免残留引用已删除条目的孤儿数据。</p>
      *
      * @param id 知识库ID
      */
@@ -162,17 +145,7 @@ public class KnowledgeService {
         // 向量索引（含 rag_chunk 账本）与业务行同事务删除，失败时整体回滚
         ragIngestionService.deleteKnowledgeDocument(id);
 
-        // 清理标签关系并回退计数，保持标签列表计数与关联一致
-        List<KnowledgeTagRelation> relations = tagRelationMapper.selectList(
-                new QueryWrapper<KnowledgeTagRelation>().eq("knowledge_id", id));
-        for (KnowledgeTagRelation relation : relations) {
-            tagMapper.update(null, new UpdateWrapper<KnowledgeTag>().eq("id", relation.getTagId())
-                    .setSql("knowledge_count = knowledge_count - 1"));
-        }
-        tagRelationMapper.delete(new QueryWrapper<KnowledgeTagRelation>().eq("knowledge_id", id));
-
-        // 清理版本与审核记录，防止历史回滚/审核列表引用已删除条目
-        versionMapper.delete(new QueryWrapper<KnowledgeVersion>().eq("knowledge_id", id));
+        // 清理审核记录，防止审核列表引用已删除条目
         auditMapper.delete(new QueryWrapper<KnowledgeAudit>().eq("knowledge_id", id));
 
         knowledgeMapper.deleteById(id);
@@ -532,169 +505,6 @@ public class KnowledgeService {
         }
 
         return new BatchUploadResultVO(successCount, failCount, failMessages.toString());
-    }
-
-    // ==================== 标签管理 ====================
-
-    /**
-     * 创建知识标签
-     *
-     * @param name 标签名称，用于标识和展示
-     * @param color 标签颜色，用于前端展示区分
-     * @param description 标签描述，说明标签用途
-     * @return 创建成功的标签实体，包含自动生成的ID
-     */
-    public KnowledgeTag createTag(String name, String color, String description) {
-        KnowledgeTag tag = new KnowledgeTag();
-        tag.setName(name);
-        tag.setColor(color);
-        tag.setDescription(description);
-        tag.setKnowledgeCount(0);
-        tag.setCreateTime(LocalDateTime.now());
-        tagMapper.insert(tag);
-        return tag;
-    }
-
-    /**
-     * 获取所有标签列表
-     *
-     * @return 所有标签实体列表
-     */
-    public List<KnowledgeTag> getAllTags() {
-        return tagMapper.selectList(new QueryWrapper<>());
-    }
-
-    /**
-     * 删除标签（级联删除关联关系）
-     *
-     * @param tagId 要删除的标签ID
-     */
-    @Transactional
-    public void deleteTag(Long tagId) {
-        // 先删除关联关系，再删除标签
-        tagRelationMapper.delete(new QueryWrapper<KnowledgeTagRelation>().eq("tag_id", tagId));
-        tagMapper.deleteById(tagId);
-    }
-
-    /**
-     * 为知识条目添加标签
-     *
-     * @param knowledgeId 知识条目ID
-     * @param tagId 标签ID
-     */
-    @Transactional
-    public void addTagToKnowledge(Long knowledgeId, Long tagId) {
-        // 创建关联记录
-        KnowledgeTagRelation relation = new KnowledgeTagRelation();
-        relation.setKnowledgeId(knowledgeId);
-        relation.setTagId(tagId);
-        relation.setCreateTime(LocalDateTime.now());
-        tagRelationMapper.insert(relation);
-
-        // 更新标签关联计数
-        tagMapper.update(null, new UpdateWrapper<KnowledgeTag>().eq("id", tagId)
-                .setSql("knowledge_count = knowledge_count + 1"));
-    }
-
-    /**
-     * 从知识条目移除标签
-     *
-     * @param knowledgeId 知识条目ID
-     * @param tagId 标签ID
-     */
-    @Transactional
-    public void removeTagFromKnowledge(Long knowledgeId, Long tagId) {
-        // 删除关联记录
-        tagRelationMapper.delete(new QueryWrapper<KnowledgeTagRelation>()
-                .eq("knowledge_id", knowledgeId).eq("tag_id", tagId));
-        // 更新标签关联计数
-        tagMapper.update(null, new UpdateWrapper<KnowledgeTag>().eq("id", tagId)
-                .setSql("knowledge_count = knowledge_count - 1"));
-    }
-
-    /**
-     * 获取知识条目关联的所有标签
-     *
-     * @param knowledgeId 知识条目ID
-     * @return 标签列表，如果没有关联则返回空列表
-     */
-    public List<KnowledgeTag> getTagsForKnowledge(Long knowledgeId) {
-        // 查询关联关系
-        List<KnowledgeTagRelation> relations = tagRelationMapper.selectList(
-                new QueryWrapper<KnowledgeTagRelation>().eq("knowledge_id", knowledgeId));
-        // 提取标签ID
-        List<Long> tagIds = relations.stream().map(KnowledgeTagRelation::getTagId).collect(Collectors.toList());
-        if (tagIds.isEmpty()) return List.of();
-        // 查询标签详情
-        return tagMapper.selectList(new QueryWrapper<KnowledgeTag>().in("id", tagIds));
-    }
-
-    // ==================== 版本控制 ====================
-
-    /**
-     * 保存知识版本记录
-     *
-     * @param knowledgeId 知识条目ID
-     * @param title 版本标题
-     * @param content 版本内容
-     * @param changeSummary 变更摘要，描述本次修改内容
-     * @param operatorId 操作人ID
-     * @return 创建的版本记录实体
-     */
-    public KnowledgeVersion saveVersion(Long knowledgeId, String title, String content, String changeSummary, Long operatorId) {
-        KnowledgeVersion version = new KnowledgeVersion();
-        version.setKnowledgeId(knowledgeId);
-        version.setTitle(title);
-        version.setContent(content);
-        version.setChangeSummary(changeSummary);
-        version.setOperatorId(operatorId);
-        version.setCreateTime(LocalDateTime.now());
-        versionMapper.insert(version);
-        return version;
-    }
-
-    /**
-     * 获取知识条目的版本历史
-     *
-     * @param knowledgeId 知识条目ID
-     * @return 版本历史列表，按创建时间倒序排列（最新版本在前）
-     */
-    public List<KnowledgeVersion> getVersionHistory(Long knowledgeId) {
-        return versionMapper.selectList(new QueryWrapper<KnowledgeVersion>()
-                .eq("knowledge_id", knowledgeId).orderByDesc("create_time"));
-    }
-
-    /**
-     * 回滚到指定版本
-     *
-     * <p>回滚逻辑：
-     * 1. 先保存当前版本作为历史记录（记录回滚操作）
-     * 2. 将知识条目恢复到指定版本的内容
-     *
-     * @param versionId 目标版本ID
-     * @return 回滚到的版本实体，如果版本不存在则返回null
-     * @throws BusinessException 版本所属知识条目已被删除时抛出 404
-     */
-    @Transactional
-    public KnowledgeVersion rollbackToVersion(Long versionId) {
-        KnowledgeVersion version = versionMapper.selectById(versionId);
-        if (version != null) {
-            // 获取当前知识状态；历史遗留的孤儿版本可能指向已删除条目
-            Knowledge knowledge = knowledgeMapper.selectById(version.getKnowledgeId());
-            if (knowledge == null) {
-                throw BusinessException.notFound("知识不存在，无法回滚");
-            }
-            // 保存当前状态作为新版本（记录回滚操作）
-            saveVersion(knowledge.getId(), knowledge.getTitle(), knowledge.getContent(),
-                    "回滚到版本 " + versionId, null);
-            // 恢复到目标版本内容
-            knowledge.setTitle(version.getTitle());
-            knowledge.setContent(version.getContent());
-            knowledgeMapper.updateById(knowledge);
-            // 派发异步入库任务：发布状态重建索引，非发布状态由消费者清除索引
-            dispatchAfterCommit(knowledge.getId());
-        }
-        return version;
     }
 
     // ==================== 审核流程 ====================

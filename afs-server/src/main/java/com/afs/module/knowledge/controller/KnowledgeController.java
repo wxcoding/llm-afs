@@ -6,12 +6,9 @@ import com.afs.common.constant.Roles;
 import com.afs.enums.KnowledgeStatus;
 import com.afs.exception.BusinessException;
 import com.afs.module.knowledge.dto.AuditSubmitDTO;
-import com.afs.module.knowledge.dto.CreateTagDTO;
 import com.afs.module.knowledge.dto.KnowledgeUpsertDTO;
 import com.afs.module.knowledge.entity.Knowledge;
 import com.afs.module.knowledge.entity.KnowledgeAudit;
-import com.afs.module.knowledge.entity.KnowledgeTag;
-import com.afs.module.knowledge.entity.KnowledgeVersion;
 import com.afs.module.knowledge.service.KnowledgeService;
 import com.afs.module.knowledge.vo.BatchUploadResultVO;
 import com.afs.module.scamcase.service.ScamCaseService;
@@ -30,11 +27,11 @@ import java.util.Map;
 /**
  * 知识库管理控制器
  *
- * 提供知识库的增删改查、文档上传、向量同步、标签管理、版本控制、审核流程等 REST 接口
+ * 提供知识库的增删改查、文档上传、向量同步、审核流程等 REST 接口
  *
  * @author guanwx
  */
-@Tag(name = "知识库管理", description = "知识库的增删改查、文档上传、向量同步、标签管理、版本控制、审核流程等接口")
+@Tag(name = "知识库管理", description = "知识库的增删改查、文档上传、向量同步、审核流程等接口")
 @RequiredArgsConstructor
 @RestController
 @RequestMapping("/api/knowledge")
@@ -268,121 +265,6 @@ public class KnowledgeController {
                 "maxFileSizeMB", MAX_FILE_SIZE / 1024 / 1024
         );
         return Result.success(data);
-    }
-
-    // ==================== 标签管理 ====================
-
-    /**
-     * 创建知识库分类标签
-     *
-     * @param request 创建标签请求
-     * @return 创建成功的标签
-     */
-    @Operation(summary = "创建标签", description = "创建知识库分类标签")
-    @RequireRole
-    @PostMapping("/tags")
-    public Result<KnowledgeTag> createTag(@RequestBody CreateTagDTO request) {
-        return Result.success(knowledgeService.createTag(
-                request.getName(), request.getColor(), request.getDescription()));
-    }
-
-    /**
-     * 获取系统中所有知识库标签
-     *
-     * @return 标签列表
-     */
-    @Operation(summary = "获取所有标签", description = "获取系统中所有知识库标签")
-    @GetMapping("/tags")
-    public Result<List<KnowledgeTag>> getAllTags() {
-        return Result.success(knowledgeService.getAllTags());
-    }
-
-    /**
-     * 删除指定标签，同时解除与知识库的关联
-     *
-     * @param tagId 标签 ID
-     */
-    @Operation(summary = "删除标签", description = "删除指定标签，同时解除与知识库的关联")
-    @RequireRole
-    @DeleteMapping("/tags/{tagId}")
-    public Result<Void> deleteTag(
-            @Parameter(description = "标签 ID", required = true) @PathVariable Long tagId) {
-        knowledgeService.deleteTag(tagId);
-        return Result.success();
-    }
-
-    /**
-     * 为知识库添加标签，建立关联关系
-     *
-     * @param knowledgeId 知识库 ID
-     * @param tagId 标签 ID
-     */
-    @Operation(summary = "为知识库添加标签", description = "建立知识库与标签的关联关系")
-    @RequireRole
-    @PostMapping("/tags/knowledge/{knowledgeId}")
-    public Result<Void> addTagToKnowledge(
-            @Parameter(description = "知识库 ID", required = true) @PathVariable Long knowledgeId,
-            @Parameter(description = "标签 ID", required = true) @RequestParam Long tagId) {
-        knowledgeService.addTagToKnowledge(knowledgeId, tagId);
-        return Result.success();
-    }
-
-    /**
-     * 移除知识库标签，解除关联关系
-     *
-     * @param knowledgeId 知识库 ID
-     * @param tagId 标签 ID
-     */
-    @Operation(summary = "移除知识库标签", description = "解除知识库与标签的关联关系")
-    @RequireRole
-    @DeleteMapping("/tags/knowledge/{knowledgeId}")
-    public Result<Void> removeTagFromKnowledge(
-            @Parameter(description = "知识库 ID", required = true) @PathVariable Long knowledgeId,
-            @Parameter(description = "标签 ID", required = true) @RequestParam Long tagId) {
-        knowledgeService.removeTagFromKnowledge(knowledgeId, tagId);
-        return Result.success();
-    }
-
-    /**
-     * 获取指定知识库关联的所有标签
-     *
-     * @param knowledgeId 知识库 ID
-     * @return 标签列表
-     */
-    @Operation(summary = "获取知识库标签", description = "获取指定知识库关联的所有标签")
-    @GetMapping("/tags/knowledge/{knowledgeId}")
-    public Result<List<KnowledgeTag>> getTagsForKnowledge(
-            @Parameter(description = "知识库 ID", required = true) @PathVariable Long knowledgeId) {
-        return Result.success(knowledgeService.getTagsForKnowledge(knowledgeId));
-    }
-
-    // ==================== 版本控制 ====================
-
-    /**
-     * 获取知识库文档的所有版本记录
-     *
-     * @param knowledgeId 知识库 ID
-     * @return 版本记录列表
-     */
-    @Operation(summary = "获取版本历史", description = "获取知识库文档的所有版本记录")
-    @GetMapping("/versions/{knowledgeId}")
-    public Result<List<KnowledgeVersion>> getVersionHistory(
-            @Parameter(description = "知识库 ID", required = true) @PathVariable Long knowledgeId) {
-        return Result.success(knowledgeService.getVersionHistory(knowledgeId));
-    }
-
-    /**
-     * 回滚到指定版本，将知识库文档恢复到该版本内容
-     *
-     * @param versionId 版本 ID
-     * @return 回滚到的版本
-     */
-    @Operation(summary = "回滚到指定版本", description = "将知识库文档恢复到指定版本")
-    @RequireRole
-    @PostMapping("/versions/{versionId}/rollback")
-    public Result<KnowledgeVersion> rollbackToVersion(
-            @Parameter(description = "版本 ID", required = true) @PathVariable Long versionId) {
-        return Result.success(knowledgeService.rollbackToVersion(versionId));
     }
 
     // ==================== 审核流程 ====================

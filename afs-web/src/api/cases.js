@@ -8,10 +8,6 @@ export const getCasesByType = (type) => {
   return request.get('/cases', { params: { type } })
 }
 
-export const getCaseById = (id) => {
-  return request.get(`/cases/${id}`)
-}
-
 export const addCase = (data) => {
   return request.post('/cases', data)
 }

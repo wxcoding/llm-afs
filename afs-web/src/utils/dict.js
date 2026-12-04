@@ -9,38 +9,6 @@ const dictCache = {};
 const dictNameCache = {};
 
 /**
- * 获取字典项列表
- * @param {string} dictCode - 字典类型编码
- * @returns {Promise<Array>}
- */
-export async function getDict(dictCode) {
-    // 先从缓存获取
-    if (dictCache[dictCode]) {
-        return dictCache[dictCode];
-    }
-    
-    try {
-        const res = await request.get(`/sys/dict/${dictCode}`, { silent: true });
-        if (res.success) {
-            dictCache[dictCode] = res.data;
-
-            // 更新名称映射缓存
-            const nameMap = {};
-            res.data.forEach(item => {
-                nameMap[item.itemCode] = item.itemName;
-            });
-            dictNameCache[dictCode] = nameMap;
-
-            return res.data;
-        }
-    } catch (error) {
-        console.error(`获取字典失败: ${dictCode}`, error);
-    }
-    
-    return [];
-}
-
-/**
  * 批量获取字典
  * @param {Array<string>} dictCodes - 字典类型编码列表
  * @returns {Promise<Object>}
@@ -88,16 +56,6 @@ export function getDictName(dictCode, itemCode) {
 }
 
 /**
- * 格式化字典（同步）
- * @param {string} dictCode - 字典类型编码
- * @param {string} itemCode - 字典项编码
- * @returns {string}
- */
-export function formatDict(dictCode, itemCode) {
-    return getDictName(dictCode, itemCode);
-}
-
-/**
  * 获取字典选项（用于下拉选择）
  * @param {string} dictCode - 字典类型编码
  * @returns {Array}
@@ -110,23 +68,6 @@ export function getDictOptions(dictCode) {
         }));
     }
     return [];
-}
-
-/**
- * 刷新字典缓存
- * @param {string} dictCode - 字典类型编码（可选，不传刷新所有）
- */
-export async function refreshDict(dictCode) {
-    if (dictCode) {
-        delete dictCache[dictCode];
-        delete dictNameCache[dictCode];
-        await getDict(dictCode);
-    } else {
-        Object.keys(dictCache).forEach(code => {
-            delete dictCache[code];
-            delete dictNameCache[code];
-        });
-    }
 }
 
 /**
@@ -146,11 +87,8 @@ export async function initCommonDicts() {
 
 // 默认导出
 export default {
-    getDict,
     getBatchDict,
     getDictName,
-    formatDict,
     getDictOptions,
-    refreshDict,
     initCommonDicts
 };

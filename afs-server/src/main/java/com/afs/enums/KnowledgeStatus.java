@@ -8,11 +8,6 @@ package com.afs.enums;
 public enum KnowledgeStatus {
 
     /**
-     * 草稿
-     */
-    DRAFT("DRAFT", "草稿"),
-
-    /**
      * 待审核
      */
     PENDING_REVIEW("PENDING_REVIEW", "待审核"),
@@ -54,33 +49,5 @@ public enum KnowledgeStatus {
 
     public String getDescription() {
         return description;
-    }
-
-    /**
-     * 根据状态编码获取枚举
-     * @param code 状态编码
-     * @return 枚举，如果不存在返回默认 ACTIVE
-     */
-    public static KnowledgeStatus fromCode(String code) {
-        for (KnowledgeStatus status : values()) {
-            if (status.getCode().equals(code)) {
-                return status;
-            }
-        }
-        return ACTIVE; // 默认返回已发布
-    }
-
-    /**
-     * 判断是否是有效的状态编码
-     * @param code 状态编码
-     * @return 是否有效
-     */
-    public static boolean isValid(String code) {
-        for (KnowledgeStatus status : values()) {
-            if (status.getCode().equals(code)) {
-                return true;
-            }
-        }
-        return false;
     }
 }

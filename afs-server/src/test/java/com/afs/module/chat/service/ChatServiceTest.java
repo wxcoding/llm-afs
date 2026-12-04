@@ -416,7 +416,7 @@ class ChatServiceTest {
         s.setId(1L);
         when(sessionMapper.selectList(any())).thenReturn(List.of(s));
 
-        List<ChatSession> result = chatService.getUserSessions(1L);
+        List<ChatSession> result = chatService.getUserSessions(1L, null);
 
         assertEquals(1, result.size());
         assertEquals(1L, result.get(0).getId());

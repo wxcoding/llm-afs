@@ -276,7 +276,6 @@ const statusGroups = [
     options: [
       { label: '已发布', value: 'ACTIVE' },
       { label: '待审核', value: 'PENDING_REVIEW' },
-      { label: '草稿', value: 'DRAFT' },
       { label: '已拒绝', value: 'REJECTED' }
     ]
   },

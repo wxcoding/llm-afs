@@ -622,16 +622,6 @@ public class ChatService {
     }
 
     /**
-     * 查询指定用户的所有会话列表
-     *
-     * @param userId 用户ID
-     * @return 会话列表，按创建时间倒序排列
-     */
-    public List<ChatSession> getUserSessions(Long userId) {
-        return getUserSessions(userId, null);
-    }
-
-    /**
      * 按模式查询会话列表；mode 为空时返回全部。
      *
      * @param userId 用户ID

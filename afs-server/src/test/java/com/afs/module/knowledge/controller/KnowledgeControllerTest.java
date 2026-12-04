@@ -6,8 +6,6 @@ import com.afs.exception.BusinessException;
 import com.afs.exception.GlobalExceptionHandler;
 import com.afs.module.knowledge.entity.Knowledge;
 import com.afs.module.knowledge.entity.KnowledgeAudit;
-import com.afs.module.knowledge.entity.KnowledgeTag;
-import com.afs.module.knowledge.entity.KnowledgeVersion;
 import com.afs.module.knowledge.service.KnowledgeService;
 import com.afs.module.knowledge.vo.BatchUploadResultVO;
 import com.afs.module.scamcase.service.ScamCaseService;
@@ -46,7 +44,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * 基于 MockMvc standaloneSetup（不启动 Spring 容器），mock KnowledgeService，
  * 覆盖全部端点的正常路径：基础 CRUD、语义搜索、向量同步、单文件/批量上传
  * （含全部成功/部分成功/全部失败三种消息分支）、支持类型查询、
- * 标签管理、版本历史/回滚、审核提交/待审核列表/通过/拒绝；
+ * 审核提交/待审核列表/通过/拒绝；
  * 异常路径：standalone 模式未注册全局异常处理器，业务异常向外抛出。
  */
 class KnowledgeControllerTest {
@@ -314,99 +312,6 @@ class KnowledgeControllerTest {
                 .andExpect(jsonPath("$.data.maxFileSizeMB").value(10))
                 .andExpect(jsonPath("$.data.types.length()").value(8))
                 .andExpect(jsonPath("$.data.types[0].extension").value(".pdf"));
-    }
-
-    // ==================== 标签管理 ====================
-
-    // 创建标签：DTO 字段透传给 service
-    @Test
-    void createTag_mapsBodyAndCallsService() throws Exception {
-        KnowledgeTag tag = new KnowledgeTag();
-        tag.setName("高危");
-        when(knowledgeService.createTag("高危", "red", "描述")).thenReturn(tag);
-
-        mockMvc.perform(post("/api/knowledge/tags")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(Map.of(
-                                "name", "高危", "color", "red", "description", "描述"))))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.name").value("高危"));
-        verify(knowledgeService).createTag("高危", "red", "描述");
-    }
-
-    // 查询全部标签
-    @Test
-    void getAllTags_returnsList() throws Exception {
-        KnowledgeTag tag = new KnowledgeTag();
-        tag.setName("高危");
-        when(knowledgeService.getAllTags()).thenReturn(List.of(tag));
-
-        mockMvc.perform(get("/api/knowledge/tags"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data[0].name").value("高危"));
-    }
-
-    // 删除标签
-    @Test
-    void deleteTag_callsService() throws Exception {
-        mockMvc.perform(delete("/api/knowledge/tags/{tagId}", 5L))
-                .andExpect(status().isOk());
-        verify(knowledgeService).deleteTag(5L);
-    }
-
-    // 为知识绑定标签
-    @Test
-    void addTagToKnowledge_callsService() throws Exception {
-        mockMvc.perform(post("/api/knowledge/tags/knowledge/{knowledgeId}", 10L)
-                        .param("tagId", "5"))
-                .andExpect(status().isOk());
-        verify(knowledgeService).addTagToKnowledge(10L, 5L);
-    }
-
-    // 解绑知识标签
-    @Test
-    void removeTagFromKnowledge_callsService() throws Exception {
-        mockMvc.perform(delete("/api/knowledge/tags/knowledge/{knowledgeId}", 10L)
-                        .param("tagId", "5"))
-                .andExpect(status().isOk());
-        verify(knowledgeService).removeTagFromKnowledge(10L, 5L);
-    }
-
-    // 查询知识关联的标签
-    @Test
-    void getTagsForKnowledge_returnsList() throws Exception {
-        when(knowledgeService.getTagsForKnowledge(10L)).thenReturn(List.of(new KnowledgeTag()));
-
-        mockMvc.perform(get("/api/knowledge/tags/knowledge/{knowledgeId}", 10L))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.length()").value(1));
-    }
-
-    // ==================== 版本控制 ====================
-
-    // 查询版本历史
-    @Test
-    void getVersionHistory_returnsList() throws Exception {
-        KnowledgeVersion version = new KnowledgeVersion();
-        version.setTitle("历史标题");
-        when(knowledgeService.getVersionHistory(1L)).thenReturn(List.of(version));
-
-        mockMvc.perform(get("/api/knowledge/versions/{knowledgeId}", 1L))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data[0].title").value("历史标题"));
-    }
-
-    // 回滚到指定版本
-    @Test
-    void rollbackToVersion_callsService() throws Exception {
-        KnowledgeVersion version = new KnowledgeVersion();
-        version.setTitle("目标版本");
-        when(knowledgeService.rollbackToVersion(100L)).thenReturn(version);
-
-        mockMvc.perform(post("/api/knowledge/versions/{versionId}/rollback", 100L))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.title").value("目标版本"));
-        verify(knowledgeService).rollbackToVersion(100L);
     }
 
     // ==================== 审核流程 ====================
