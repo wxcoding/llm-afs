@@ -82,6 +82,23 @@ class AgentChatServiceTest {
     }
 
     @Test
+    void rejectsAnalyzeStreamWhenSessionBelongsToOtherUser() {
+        // 会话归属用户 2，当前用户 1 越权发起研判
+        ChatSession ownedByOther = new ChatSession();
+        ownedByOther.setId(5L);
+        ownedByOther.setUserId(2L);
+        ownedByOther.setMode("agent");
+        when(sessionMapper.selectById(5L)).thenReturn(ownedByOther);
+
+        assertThrows(BusinessException.class,
+                () -> agentChatService.analyzeStream(1L, 5L, "可疑短信"));
+
+        // 越权时消息不落库、模型不被调用
+        verify(messageMapper, never()).insert(any());
+        verify(chatModel, never()).call(any(Prompt.class));
+    }
+
+    @Test
     void fallsBackToRetrievedDocumentsWhenModelFails() {
         doAnswer(invocation -> {
             ChatSession session = invocation.getArgument(0);

@@ -3,11 +3,13 @@ package com.afs.module.rag.search;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.vectorstore.SearchRequest;
 import org.springframework.ai.vectorstore.VectorStore;
+import org.springframework.ai.vectorstore.filter.Filter;
 
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 
@@ -22,7 +24,16 @@ class VectorSearchStrategyTest {
 
         var request = org.mockito.ArgumentCaptor.forClass(SearchRequest.class);
         verify(vectorStore).similaritySearch(request.capture());
-        assertNotNull(request.getValue().getFilterExpression());
+        Filter.Expression expression = request.getValue().getFilterExpression();
+        assertNotNull(expression);
+        String exprText = expression.toString();
+        // dbId 字段直接透传
+        assertTrue(exprText.contains("dbId"), "filter expression 应包含 dbId 字段，实际: " + exprText);
+        // caseType 展开为 type="scamcase" + category=值
+        assertTrue(exprText.contains("type"), "caseType 展开应包含 type 字段，实际: " + exprText);
+        assertTrue(exprText.contains("scamcase"), "caseType 展开应包含 scamcase 类型值，实际: " + exprText);
+        assertTrue(exprText.contains("category"), "caseType 展开应包含 category 字段，实际: " + exprText);
+        assertTrue(exprText.contains("网购诈骗"), "caseType 展开应包含原始值，实际: " + exprText);
     }
 
     @Test
