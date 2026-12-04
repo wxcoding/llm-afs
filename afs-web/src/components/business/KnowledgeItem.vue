@@ -5,15 +5,18 @@
     :data-knowledge-id="item.id"
   >
     <div class="knowledge-item-header" @click="$emit('toggle')">
-      <div class="knowledge-item-left">
-        <el-tag :type="categoryTagType" size="small">{{ item.category }}</el-tag>
-        <h3 class="knowledge-item-title">{{ item.title }}</h3>
-        <el-tag :type="statusTagType" size="small">{{ displayStatus }}</el-tag>
-        <el-tag v-if="isAdmin && item.status === 'ACTIVE' && item.vectorStatus" :type="vectorStatusPresentation.tagType" size="small" effect="plain">
-          {{ vectorStatusPresentation.text }}
-        </el-tag>
+      <div class="knowledge-item-main">
+        <h3 class="knowledge-item-title">{{ item.title || '无标题' }}</h3>
+        <div class="knowledge-item-meta">
+          <el-tag :type="categoryTagType" size="small">{{ item.category }}</el-tag>
+          <el-tag :type="statusTagType" size="small">{{ displayStatus }}</el-tag>
+          <el-tag v-if="isAdmin && item.vectorStatus" :type="vectorStatusPresentation.tagType" size="small" effect="plain">
+            {{ vectorStatusPresentation.text }}
+          </el-tag>
+        </div>
       </div>
       <div class="knowledge-item-right">
+        <span v-if="itemTime" class="knowledge-item-time">{{ itemTime }}</span>
         <el-button class="item-action" type="primary" link size="small" :icon="Edit" @click.stop="$emit('edit', item)">编辑</el-button>
         <el-button v-if="isAdmin" class="item-action" type="danger" link size="small" :icon="Delete" @click.stop="$emit('delete', item.id)">删除</el-button>
         <el-icon class="expand-icon">
@@ -78,6 +81,16 @@ const displayStatus = computed(() => {
   return props.statusText || '已发布'
 })
 
+// 更新时间（缺失时回退创建时间），统一到天，弱化展示
+const itemTime = computed(() => {
+  const raw = props.item.updateTime || props.item.createTime
+  if (!raw) return ''
+  const date = new Date(String(raw).replace(' ', 'T'))
+  if (Number.isNaN(date.getTime())) return ''
+  const pad = n => String(n).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+})
+
 // 向量化处理状态（管理员可见）：异步入库任务的进度反馈
 const vectorStatusPresentation = computed(() =>
   getVectorStatusPresentation(props.item.vectorStatus)
@@ -117,7 +130,8 @@ const vectorStatusPresentation = computed(() =>
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 12px 16px;
+  gap: 16px;
+  padding: 14px 18px;
   cursor: pointer;
   background: var(--brand-bg-card);
   transition: background 0.2s ease;
@@ -127,17 +141,24 @@ const vectorStatusPresentation = computed(() =>
   background: var(--brand-bg-hover);
 }
 
-.knowledge-item-left {
-  display: flex;
-  align-items: center;
-  gap: 10px;
+.knowledge-item-main {
   flex: 1;
   min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.knowledge-item-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
 .knowledge-item-title {
   margin: 0;
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 500;
   color: var(--brand-text-main);
   white-space: nowrap;
@@ -150,6 +171,12 @@ const vectorStatusPresentation = computed(() =>
   align-items: center;
   gap: 8px;
   flex-shrink: 0;
+}
+
+.knowledge-item-time {
+  font-size: 12px;
+  color: var(--brand-text-sub);
+  font-variant-numeric: tabular-nums;
 }
 
 /* 编辑/删除默认隐藏，hover 或展开时才出现，减少列表噪音 */
@@ -177,16 +204,16 @@ const vectorStatusPresentation = computed(() =>
 }
 
 .knowledge-item-summary {
-  padding: 10px 16px;
+  padding: 12px 18px;
   font-size: 13px;
   color: var(--brand-text-regular);
-  line-height: 1.7;
+  line-height: 1.75;
   background: white;
   border-top: 1px solid var(--brand-border-color-lighter);
 }
 
 .knowledge-item-content {
-  padding: 16px;
+  padding: 18px;
   background: white;
   border-top: 1px solid var(--brand-border-color-lighter);
 }

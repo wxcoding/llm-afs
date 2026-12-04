@@ -38,6 +38,25 @@
             :value="type"
           />
         </el-select>
+        <el-select
+          v-model="statusFilter"
+          placeholder="全部状态"
+          clearable
+          style="width: 140px"
+        >
+          <el-option-group
+            v-for="group in statusGroups"
+            :key="group.label"
+            :label="group.label"
+          >
+            <el-option
+              v-for="opt in group.options"
+              :key="opt.value"
+              :label="opt.label"
+              :value="opt.value"
+            />
+          </el-option-group>
+        </el-select>
       </template>
       <template #right>
         <el-button type="primary" :icon="Plus" @click="showAddDialog">新增案例</el-button>
@@ -56,7 +75,7 @@
     <div v-if="searchMode === 'keyword'" class="cases-grid">
       <template v-if="filteredCases.length">
         <el-card
-          v-for="c in filteredCases"
+          v-for="c in pagedCases"
           :key="c.id"
           shadow="hover"
           class="case-card"
@@ -73,7 +92,7 @@
             </span>
             <div class="card-top-right">
               <el-tag
-                v-if="isAdmin && c.status && c.status !== 'ACTIVE'"
+                v-if="c.status"
                 :type="caseStatusPresentation(c.status).tagType"
                 size="small"
                 effect="plain"
@@ -107,10 +126,19 @@
           </div>
         </el-card>
       </template>
-      <ContentSkeleton v-if="loading" variant="grid" :count="6" />
+      <ContentSkeleton v-else-if="loading" variant="grid" :count="6" />
       <el-card v-else shadow="never" class="empty-card">
         <el-empty :description="searchKeyword ? '当前类型下未找到匹配的案例' : '暂无案例，点击右上角新增'" :image-size="120" />
       </el-card>
+      <div v-if="filteredCases.length > pageSize" class="cases-pagination">
+        <el-pagination
+          v-model:current-page="currentPage"
+          :page-size="pageSize"
+          :total="filteredCases.length"
+          layout="prev, pager, next"
+          background
+        />
+      </div>
     </div>
 
     <!-- 语义搜索结果 -->
@@ -189,7 +217,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, watch, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus, Phone, Connection, ChatDotRound, TrendCharts, WarningFilled, Clock, Edit, Delete } from '@element-plus/icons-vue'
@@ -230,6 +258,7 @@ const typeMeta = {
 
 const caseStatusPresentation = status => {
   const map = {
+    ACTIVE:         { text: '已发布', tagType: 'success' },
     PENDING_REVIEW: { text: '待审核', tagType: 'warning' },
     REJECTED:       { text: '已拒绝', tagType: 'danger' },
     INACTIVE:       { text: '已下线', tagType: 'info' }
@@ -322,12 +351,37 @@ const form = ref({
   tips: ''
 })
 
-// 关键词模式下在已加载案例内做本地过滤
+// 状态筛选：业务状态与索引状态分组展示，值域互不重叠
+const statusFilter = ref('')
+const statusGroups = [
+  {
+    label: '业务状态',
+    options: [
+      { label: '已发布', value: 'ACTIVE' },
+      { label: '待审核', value: 'PENDING_REVIEW' },
+      { label: '已拒绝', value: 'REJECTED' },
+      { label: '已下线', value: 'INACTIVE' }
+    ]
+  },
+  {
+    label: '索引状态',
+    options: [
+      { label: '已索引', value: 'SUCCESS' },
+      { label: '待向量化', value: 'PENDING' },
+      { label: '向量化中', value: 'PROCESSING' },
+      { label: '索引失败', value: 'FAILED' }
+    ]
+  }
+]
+
+// 关键词模式下在已加载案例内做本地过滤（关键词 + 状态）
 const filteredCases = computed(() => {
   const kw = searchKeyword.value?.trim()
-  if (!kw) return cases.value
-  const lower = kw.toLowerCase()
+  const status = statusFilter.value
   return cases.value.filter(c => {
+    if (status && c.status !== status && c.vectorStatus !== status) return false
+    if (!kw) return true
+    const lower = kw.toLowerCase()
     return (
       (c.title && c.title.toLowerCase().includes(lower)) ||
       (c.content && c.content.toLowerCase().includes(lower)) ||
@@ -358,6 +412,17 @@ const loadCases = async () => {
     loading.value = false
   }
 }
+
+// 前端分页：案例数量较多时避免一次性渲染全部卡片
+const currentPage = ref(1)
+const pageSize = ref(6)
+const pagedCases = computed(() => {
+  const start = (currentPage.value - 1) * pageSize.value
+  return filteredCases.value.slice(start, start + pageSize.value)
+})
+watch(filteredCases, () => {
+  currentPage.value = 1
+})
 
 const loadVectorStats = async () => {
   if (!isAdmin.value) return
@@ -558,11 +623,17 @@ onMounted(async () => {
   text-align: center;
 }
 
-/* 卡片网格 */
+/* 卡片网格：宽屏 3 列、中屏 2 列、窄屏 1 列 */
 .cases-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(380px, 1fr));
-  gap: 16px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 20px;
+}
+
+@media (max-width: 1200px) {
+  .cases-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 .case-card {
@@ -572,6 +643,14 @@ onMounted(async () => {
   display: flex;
   flex-direction: column;
   transition: box-shadow 0.2s ease, transform 0.2s ease, border-color 0.2s ease;
+}
+
+/* 卡片内容纵向布局，元信息置底，保证同行卡片对齐 */
+.case-card :deep(.el-card__body) {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  height: 100%;
 }
 
 .case-card:hover {
@@ -633,7 +712,7 @@ onMounted(async () => {
 
 .card-title {
   margin: 0 0 8px;
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 600;
   color: var(--brand-text-main);
   line-height: 1.4;
@@ -643,9 +722,9 @@ onMounted(async () => {
   margin: 0 0 12px;
   color: var(--brand-text-sub);
   font-size: 13px;
-  line-height: 1.7;
+  line-height: 1.75;
   display: -webkit-box;
-  -webkit-line-clamp: 2;
+  -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
   overflow: hidden;
   flex: 1;
@@ -679,6 +758,7 @@ onMounted(async () => {
   display: flex;
   align-items: center;
   gap: 16px;
+  margin-top: auto;
   padding-top: 12px;
   border-top: 1px solid var(--brand-border-color-lighter);
   font-size: 12px;
@@ -790,5 +870,12 @@ onMounted(async () => {
   .cases-grid {
     grid-template-columns: 1fr;
   }
+}
+
+.cases-pagination {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: center;
+  padding: 4px 0 8px;
 }
 </style>

@@ -1,16 +1,28 @@
 <template>
   <div class="chat-page">
     <div class="chat-container">
-      <SessionList
-        :sessions="sessions"
-        :current-session-id="sessionId"
-        @select="selectSession"
-        @delete="deleteSession"
-        @new-chat="newChat"
-        @rename="renameSessionHandler"
-      />
+      <div v-if="isMobile && sessionDrawerOpen" class="chat-mask" @click="closeSessionDrawer"></div>
+      <div class="chat-sidebar-wrap" :class="{ 'mobile-open': sessionDrawerOpen }">
+        <SessionList
+          :sessions="sessions"
+          :current-session-id="sessionId"
+          @select="handleSelectSession"
+          @delete="deleteSession"
+          @new-chat="handleNewChat"
+          @rename="renameSessionHandler"
+        />
+      </div>
 
       <div class="chat-main">
+        <div v-if="isMobile" class="chat-mobile-bar">
+          <el-button link class="mobile-btn" @click="sessionDrawerOpen = true">
+            <el-icon :size="18"><Expand /></el-icon>
+          </el-button>
+          <span class="mobile-title">{{ currentSessionTitle }}</span>
+          <el-button link class="mobile-btn" @click="handleNewChat">
+            <el-icon :size="18"><Plus /></el-icon>
+          </el-button>
+        </div>
         <div ref="messagesContainer" class="chat-messages">
           <QuickQuestions v-if="messages.length === 0" :groups="questionGroups" @select="sendQuickQuestion" />
 
@@ -33,10 +45,10 @@
 </template>
 
 <script setup>
-import { ref, onMounted, nextTick } from 'vue'
+import { ref, computed, onMounted, onUnmounted, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Search, Phone, Lock } from '@element-plus/icons-vue'
+import { Search, Phone, Lock, Expand, Plus } from '@element-plus/icons-vue'
 import { getChatSessions, getSessionMessages, deleteSession as deleteSessionApi, renameSession as renameSessionApi } from '@/api/chat'
 import SessionList from '@/components/business/SessionList.vue'
 import MessageBubble from '@/components/business/MessageBubble.vue'
@@ -54,6 +66,10 @@ const messages = ref([])
 const inputMessage = ref('')
 const loading = ref(false)
 const messagesContainer = ref(null)
+// 移动端：会话列表改为抽屉，避免固定 240px 侧栏挤压主区域
+const isMobile = ref(false)
+const sessionDrawerOpen = ref(false)
+let chatMediaQuery = null
 let abortController = null
 // 每次 sendMessage 自增的请求 ID，用于 finally 守卫：防止被中断的旧流
 // 回来把新流的 loading 状态错误复位（模块级 abortController 引用比较太脆弱，
@@ -80,15 +96,20 @@ const questionGroups = [
 
 const loadSessions = async () => {
   if (!userStore.isLoggedIn) return
-  const res = await getChatSessions()
-  if (res.success) {
-    sessions.value = res.data || []
+  try {
+    const res = await getChatSessions()
+    if (res.success) {
+      sessions.value = res.data || []
+    }
+  } catch (e) {
+    // 静默失败：会话列表异常不影响主问答流程
   }
 }
 
 const loadHistory = async (id) => {
-  const res = await getSessionMessages(id)
-  if (res.success) {
+  try {
+    const res = await getSessionMessages(id)
+    if (!res.success) return
     messages.value = (res.data || []).map(m => ({
       ...m,
       sources: m.sources ? (typeof m.sources === 'string' ? JSON.parse(m.sources) : m.sources) : [],
@@ -98,6 +119,8 @@ const loadHistory = async (id) => {
       showSources: false
     }))
     scrollToBottom()
+  } catch (e) {
+    // 静默失败：历史消息加载异常时保持当前内容
   }
 }
 
@@ -119,6 +142,30 @@ const newChat = () => {
   messages.value = []
   inputMessage.value = ''
 }
+
+const closeSessionDrawer = () => {
+  sessionDrawerOpen.value = false
+}
+
+// 移动端选择/新建后自动收起抽屉
+const handleSelectSession = (id) => {
+  selectSession(id)
+  closeSessionDrawer()
+}
+
+const handleNewChat = () => {
+  newChat()
+  closeSessionDrawer()
+}
+
+const syncMobile = (event) => {
+  isMobile.value = event.matches
+  if (!event.matches) sessionDrawerOpen.value = false
+}
+
+const currentSessionTitle = computed(
+  () => sessions.value.find(s => s.id === sessionId.value)?.title || '智能问答'
+)
 
 const deleteSession = async (id) => {
   try {
@@ -354,6 +401,10 @@ const openSource = (src) => {
 }
 
 onMounted(() => {
+  chatMediaQuery = window.matchMedia('(max-width: 767px)')
+  isMobile.value = chatMediaQuery.matches
+  chatMediaQuery.addEventListener?.('change', syncMobile)
+
   if (route.params.sessionId) {
     sessionId.value = parseInt(route.params.sessionId)
     loadHistory(sessionId.value)
@@ -366,6 +417,10 @@ onMounted(() => {
     sendMessage(presetQuestion)
     router.replace({ path: '/chat' })
   }
+})
+
+onUnmounted(() => {
+  chatMediaQuery?.removeEventListener?.('change', syncMobile)
 })
 </script>
 
@@ -400,5 +455,70 @@ onMounted(() => {
   max-width: 800px;
   margin-left: auto;
   margin-right: auto;
+}
+
+.chat-sidebar-wrap {
+  display: flex;
+  flex-shrink: 0;
+}
+
+.chat-mobile-bar {
+  display: none;
+}
+
+@media (max-width: 767px) {
+  .chat-sidebar-wrap {
+    position: fixed;
+    top: 0;
+    left: 0;
+    height: 100vh;
+    z-index: 1600;
+    transform: translateX(-100%);
+    transition: transform 0.28s ease;
+  }
+
+  .chat-sidebar-wrap.mobile-open {
+    transform: translateX(0);
+    box-shadow: 2px 0 12px rgba(0, 0, 0, 0.28);
+  }
+
+  .chat-mask {
+    position: fixed;
+    inset: 0;
+    z-index: 1500;
+    background: rgba(0, 0, 0, 0.45);
+  }
+
+  .chat-mobile-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--brand-border-color-lighter);
+    background: #ffffff;
+  }
+
+  .chat-mobile-bar .mobile-btn {
+    color: var(--brand-text-regular);
+  }
+
+  .chat-mobile-bar .mobile-title {
+    flex: 1;
+    min-width: 0;
+    text-align: center;
+    font-size: 14px;
+    color: var(--brand-text-main);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .chat-messages {
+    padding: 16px;
+  }
+
+  .chat-input {
+    padding: 10px 12px 14px;
+  }
 }
 </style>

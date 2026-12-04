@@ -37,6 +37,25 @@
             :value="option.value"
           />
         </el-select>
+        <el-select
+          v-model="statusFilter"
+          placeholder="全部状态"
+          clearable
+          style="width: 140px"
+        >
+          <el-option-group
+            v-for="group in statusGroups"
+            :key="group.label"
+            :label="group.label"
+          >
+            <el-option
+              v-for="opt in group.options"
+              :key="opt.value"
+              :label="opt.label"
+              :value="opt.value"
+            />
+          </el-option-group>
+        </el-select>
       </template>
       <template #right>
         <el-button type="primary" :icon="Plus" @click="showAddDialog">新增知识</el-button>
@@ -81,7 +100,17 @@
             </section>
           </div>
 
-          <el-empty v-if="knowledgeList.length === 0" description="暂无知识内容">
+          <div v-if="filteredKnowledge.length > pageSize" class="knowledge-pagination">
+            <el-pagination
+              v-model:current-page="currentPage"
+              :page-size="pageSize"
+              :total="filteredKnowledge.length"
+              layout="prev, pager, next"
+              background
+            />
+          </div>
+
+          <el-empty v-if="filteredKnowledge.length === 0" description="暂无知识内容">
             <el-button v-if="isAdmin" type="primary" :icon="Upload" @click="showUploadDialog">上传文档</el-button>
           </el-empty>
         </template>
@@ -113,7 +142,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onBeforeUnmount, nextTick } from 'vue'
+import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus, Upload } from '@element-plus/icons-vue'
@@ -238,10 +267,50 @@ const scheduleVectorStatusPolling = () => {
   }
 }
 
+// 状态筛选：业务状态与索引状态分组展示，值域互不重叠
+const statusFilter = ref('')
+const statusGroups = [
+  {
+    label: '业务状态',
+    options: [
+      { label: '已发布', value: 'ACTIVE' },
+      { label: '待审核', value: 'PENDING_REVIEW' },
+      { label: '草稿', value: 'DRAFT' },
+      { label: '已拒绝', value: 'REJECTED' }
+    ]
+  },
+  {
+    label: '索引状态',
+    options: [
+      { label: '已索引', value: 'SUCCESS' },
+      { label: '待向量化', value: 'PENDING' },
+      { label: '向量化中', value: 'PROCESSING' },
+      { label: '索引失败', value: 'FAILED' }
+    ]
+  }
+]
+
+const filteredKnowledge = computed(() => {
+  const status = statusFilter.value
+  if (!status) return knowledgeList.value
+  return knowledgeList.value.filter(k => k.status === status || k.vectorStatus === status)
+})
+
+// 前端分页：知识条目较多时仅渲染当前页，避免一次铺开全部内容
+const currentPage = ref(1)
+const pageSize = ref(6)
+const pagedKnowledge = computed(() => {
+  const start = (currentPage.value - 1) * pageSize.value
+  return filteredKnowledge.value.slice(start, start + pageSize.value)
+})
+watch([knowledgeList, statusFilter], () => {
+  currentPage.value = 1
+})
+
 // 按分类分组展示：同类知识聚在一起，避免一长串平铺
 const groupedKnowledge = computed(() => {
   const groups = new Map()
-  knowledgeList.value.forEach(item => {
+  pagedKnowledge.value.forEach(item => {
     const name = item.category || '未分类'
     if (!groups.has(name)) groups.set(name, [])
     groups.get(name).push(item)
@@ -511,7 +580,7 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding-left: 2px;
+  padding-left: 18px;
 }
 
 .group-name {
@@ -527,5 +596,11 @@ onBeforeUnmount(() => {
   color: var(--brand-text-sub);
   background: var(--el-fill-color-light);
   border-radius: 999px;
+}
+
+.knowledge-pagination {
+  display: flex;
+  justify-content: center;
+  padding: 12px 0 4px;
 }
 </style>

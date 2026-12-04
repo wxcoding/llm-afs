@@ -13,7 +13,9 @@ import java.util.Map;
 public class RagContextBuilder {
 
     /**
-     * 把检索来源列表拼接为提示词上下文，格式为「【来源 - 标题】\n正文」，条目间空行分隔。
+     * 把检索来源列表拼接为提示词上下文，格式为「[序号] 【来源 - 标题】\n正文」，条目间空行分隔。
+     *
+     * <p>序号从 1 开始，与随后下发给前端的来源列表顺序一致，供模型在回答中用 [n] 标注引用。</p>
      */
     public String buildContext(List<Map<String, Object>> sources) {
         StringBuilder context = new StringBuilder();
@@ -26,7 +28,7 @@ public class RagContextBuilder {
             if (i > 0) {
                 context.append("\n\n");
             }
-            context.append("【").append(sourceType);
+            context.append("[").append(i + 1).append("] 【").append(sourceType);
             if (!title.isEmpty() && !"null".equals(title)) {
                 context.append(" - ").append(title);
             }

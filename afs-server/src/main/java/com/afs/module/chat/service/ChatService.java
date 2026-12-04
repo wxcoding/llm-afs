@@ -157,9 +157,9 @@ public class ChatService {
                 sources = new ArrayList<>();
             }
             if (!sources.isEmpty()) {
-                context = ragContextBuilder.buildContext(sources);
-                // 上下文仍使用全部召回内容，展示层只保留相关度达标的部分，避免低分结果被当作权威引用
+                // 展示层只保留相关度达标的部分；上下文也用同一份列表，保证模型输出的 [n] 与前端来源编号一一对应
                 displaySources = filterByRelevance(sources, citationMinScore);
+                context = ragContextBuilder.buildContext(displaySources);
                 log.info("RAG 引用门控 - 召回: {}, 达标: {}, 阈值: {}",
                         sources.size(), displaySources.size(), citationMinScore);
             }
