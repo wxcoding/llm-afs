@@ -226,7 +226,8 @@ const copyAnswer = async () => {
 const scoreValue = (score) => (typeof score === 'number' && score >= 0 ? Math.min(score, 1) : null)
 const scoreText = (score) => {
   const value = scoreValue(score)
-  return value === null ? '—' : `${(value * 100).toFixed(1)}%`
+  // 负数/缺失表示后端无可用相似度（多为关键词命中），不伪造百分比
+  return value === null ? '关键词命中' : `${(value * 100).toFixed(1)}%`
 }
 const scorePercent = (score) => {
   const value = scoreValue(score)
@@ -625,7 +626,8 @@ const formattedTime = computed(() => formatTime(props.msg.createTime))
 .sources-list {
   margin-top: 10px;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  /* auto-fit 避免宽屏下留下不可见的空轨道；最小宽度下调，减少窄容器下的拥挤 */
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
   gap: 8px;
 }
 
@@ -635,6 +637,7 @@ const formattedTime = computed(() => formatTime(props.msg.createTime))
   border-radius: var(--brand-radius);
   background: var(--brand-bg-card);
   transition: border-color 0.2s ease, box-shadow 0.2s ease;
+  min-width: 0;
 }
 
 .source-card.clickable {
@@ -689,6 +692,8 @@ const formattedTime = computed(() => formatTime(props.msg.createTime))
   font-size: 11px;
   color: var(--brand-text-sub);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .source-card-title {
@@ -701,6 +706,7 @@ const formattedTime = computed(() => formatTime(props.msg.createTime))
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
+  overflow-wrap: anywhere;
 }
 
 .source-card-snippet {
@@ -712,6 +718,7 @@ const formattedTime = computed(() => formatTime(props.msg.createTime))
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
+  overflow-wrap: anywhere;
 }
 
 .score-track {

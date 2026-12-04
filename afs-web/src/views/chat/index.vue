@@ -543,7 +543,7 @@ onUnmounted(() => {
   display: flex;
   justify-content: center;
   padding: 12px 24px 0;
-  background: #ffffff;
+  background: var(--brand-bg-card);
 }
 
 .mode-inner {
@@ -552,7 +552,7 @@ onUnmounted(() => {
   align-items: center;
   gap: 8px;
   width: 100%;
-  max-width: 800px;
+  max-width: 640px;
 }
 
 .mode-hint {
@@ -577,7 +577,7 @@ onUnmounted(() => {
   flex: 1;
   overflow-y: auto;
   padding: 24px;
-  background-color: #ffffff;
+  background-color: var(--brand-bg-card);
 }
 
 /* 消息列居中限宽（子组件根元素会继承本作用域属性） */
@@ -625,7 +625,7 @@ onUnmounted(() => {
     gap: 8px;
     padding: 8px 12px;
     border-bottom: 1px solid var(--brand-border-color-lighter);
-    background: #ffffff;
+    background: var(--brand-bg-card);
   }
 
   .chat-mobile-bar .mobile-btn {

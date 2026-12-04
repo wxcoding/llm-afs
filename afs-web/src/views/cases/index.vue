@@ -128,7 +128,7 @@
       </template>
       <ContentSkeleton v-else-if="loading" variant="grid" :count="6" />
       <el-card v-else shadow="never" class="empty-card">
-        <el-empty :description="searchKeyword ? '当前类型下未找到匹配的案例' : '暂无案例，点击右上角新增'" :image-size="120" />
+        <EmptyState :description="searchKeyword ? '当前类型下未找到匹配的案例' : '暂无案例，点击右上角新增'" :image-size="120" />
       </el-card>
       <div v-if="filteredCases.length > pageSize" class="cases-pagination">
         <el-pagination
@@ -144,8 +144,8 @@
     <!-- 语义搜索结果 -->
     <div v-else>
       <SemanticResultList v-if="semanticResults.length > 0" :results="semanticResults" />
-      <el-empty v-else-if="semanticSearched" description="未找到相关案例" />
-      <el-empty v-else description="输入案情描述后点击搜索，基于语义检索案例库" />
+      <EmptyState v-else-if="semanticSearched" description="未找到相关案例" />
+      <EmptyState v-else description="输入案情描述后点击搜索，基于语义检索案例库" />
     </div>
 
     <!-- 详情弹窗 -->
@@ -227,6 +227,7 @@ import { semanticSearch } from '@/api/knowledge'
 import { useUserStore } from '@/stores/user'
 import FilterBar from '@/components/common/FilterBar.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
+import EmptyState from '@/components/common/EmptyState.vue'
 import SemanticResultList from '@/components/business/SemanticResultList.vue'
 import ContentSkeleton from '@/components/common/ContentSkeleton.vue'
 import { getVectorStatusPresentation } from '@/utils/vectorStatus'

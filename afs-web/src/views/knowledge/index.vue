@@ -110,9 +110,9 @@
             />
           </div>
 
-          <el-empty v-if="filteredKnowledge.length === 0" description="暂无知识内容">
+          <EmptyState v-if="filteredKnowledge.length === 0" description="暂无知识内容">
             <el-button v-if="isAdmin" type="primary" :icon="Upload" @click="showUploadDialog">上传文档</el-button>
-          </el-empty>
+          </EmptyState>
         </template>
       </template>
     </el-card>
@@ -163,6 +163,7 @@ import { isVectorStatusInProgress } from '@/utils/vectorStatus'
 import { useUserStore } from '@/stores/user'
 import FilterBar from '@/components/common/FilterBar.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
+import EmptyState from '@/components/common/EmptyState.vue'
 import KnowledgeItem from '@/components/business/KnowledgeItem.vue'
 import KnowledgeFormDialog from '@/components/business/KnowledgeFormDialog.vue'
 import KnowledgeUploadDialog from '@/components/business/KnowledgeUploadDialog.vue'

@@ -43,7 +43,7 @@
 
         <div class="audit-list">
           <div v-if="currentList.length === 0" class="side-empty">
-            <el-empty
+            <EmptyState
               :image-size="72"
               :description="type === 'knowledge' ? '暂无待审核的知识' : '暂无待审核的案例'"
             />
@@ -119,7 +119,7 @@
           </div>
         </template>
         <div v-else class="detail-empty">
-          <el-empty :image-size="96" description="选择左侧一条待审内容开始审核" />
+          <EmptyState :image-size="96" description="选择左侧一条待审内容开始审核" />
         </div>
       </section>
     </div>
@@ -129,6 +129,7 @@
 <script setup>
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import PageHeader from '@/components/common/PageHeader.vue'
+import EmptyState from '@/components/common/EmptyState.vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { getPendingAudits, approveAudit as approveKnowledge, rejectAudit as rejectKnowledge } from '@/api/knowledge'
 import { getPendingCaseAudits, approveCaseAudit, rejectCaseAudit } from '@/api/cases'

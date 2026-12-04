@@ -55,8 +55,8 @@
           </template>
         </div>
       </template>
-      <div v-if="sessions.length === 0" class="session-empty">
-        暂无对话记录
+      <div v-if="groupedSessions.length === 0" class="session-empty">
+        {{ searchKeyword.trim() ? '无匹配会话' : '暂无对话记录' }}
       </div>
     </div>
 
@@ -271,7 +271,7 @@ const handleUserCommand = async (command) => {
   overflow: hidden;
   font-size: 13px;
   line-height: 1.4;
-  color: #303133;
+  color: var(--brand-text-main);
   min-width: 0;
   display: -webkit-box;
   -webkit-line-clamp: 2;
@@ -282,7 +282,7 @@ const handleUserCommand = async (command) => {
 .session-icon {
   flex-shrink: 0;
   font-size: 15px;
-  color: #c0c4cc;
+  color: var(--brand-text-placeholder);
 }
 
 .session-item.active .session-icon {
@@ -307,16 +307,21 @@ const handleUserCommand = async (command) => {
   box-shadow: 0 0 0 2px rgba(64, 158, 255, 0.15);
 }
 
+/* 悬停操作：用透明度显隐，始终占位，避免鼠标移入时标题抖动/被遮挡 */
 .session-actions {
-  display: none;
+  display: flex;
   align-items: center;
   gap: 4px;
   flex-shrink: 0;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s;
 }
 
 .session-item:hover .session-actions,
 .session-item.active .session-actions {
-  display: flex;
+  opacity: 1;
+  pointer-events: auto;
 }
 
 .action-btn {
@@ -327,7 +332,7 @@ const handleUserCommand = async (command) => {
   justify-content: center;
   border-radius: 4px;
   cursor: pointer;
-  color: #909399;
+  color: var(--brand-text-sub);
   transition: all 0.2s;
 }
 
@@ -351,7 +356,7 @@ const handleUserCommand = async (command) => {
   padding: 24px 12px;
   text-align: center;
   font-size: 12px;
-  color: #909399;
+  color: var(--brand-text-sub);
 }
 
 /* 底部用户区 */
@@ -379,14 +384,14 @@ const handleUserCommand = async (command) => {
   flex: 1;
   min-width: 0;
   font-size: 13px;
-  color: #303133;
+  color: var(--brand-text-main);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .more-icon {
-  color: #909399;
+  color: var(--brand-text-sub);
   flex-shrink: 0;
 }
 </style>
