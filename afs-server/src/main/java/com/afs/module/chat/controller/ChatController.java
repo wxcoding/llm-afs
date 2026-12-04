@@ -59,9 +59,11 @@ public class ChatController {
      */
     @Operation(summary = "获取当前用户的所有会话列表")
     @GetMapping("/sessions")
-    public Result<List<ChatSession>> getSessions(HttpServletRequest request) {
+    public Result<List<ChatSession>> getSessions(
+            @Parameter(description = "会话模式：chat/agent，为空返回全部") @RequestParam(required = false) String mode,
+            HttpServletRequest request) {
         Long userId = (Long) request.getAttribute(AuthInterceptor.USER_ID_ATTRIBUTE);
-        return Result.success(chatService.getUserSessions(userId));
+        return Result.success(chatService.getUserSessions(userId, mode));
     }
 
     /**

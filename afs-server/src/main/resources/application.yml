@@ -119,6 +119,11 @@ chat:
     # 滚动摘要的最大字符数，防止摘要本身膨胀
     summary-max-chars: 600
 
+# 深度研判 Agent：独立的工具调用链路，不影响快速问答
+agent:
+  # 单次研判最多允许的工具调用轮数，超过后强制收敛
+  max-steps: ${AGENT_MAX_STEPS:3}
+
 # RAG 离线评测：管理员手动触发，报告同时通过接口返回并写入本地目录。
 eval:
   report-dir: target/eval-reports

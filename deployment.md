@@ -127,6 +127,9 @@ EVAL_SCHEDULE_CRON=0 0 3 * * ?
 EVAL_SCHEDULE_INCLUDE_ANSWER=true
 EVAL_THRESHOLD_RECALL_AT_K=0.9
 EVAL_THRESHOLD_DANGEROUS_TOTAL=0
+
+# 深度研判 Agent：单次最多工具调用轮数
+AGENT_MAX_STEPS=3
 ```
 
 说明：
@@ -139,6 +142,7 @@ EVAL_THRESHOLD_DANGEROUS_TOTAL=0
 - 使用镜像部署时，补充 `REGISTRY`、`IMAGE_NAME_SERVER`、`IMAGE_NAME_WEB`、`IMAGE_TAG`。
 - `GRAFANA_USER` / `GRAFANA_PASSWORD` 只在启用监控栈时使用，默认 `admin/admin`，生产环境必须修改；Grafana 的 3001 与 Prometheus 的 9091 建议只对可信 IP 开放。
 - `EVAL_SCHEDULE_ENABLED=true` 后按 `EVAL_SCHEDULE_CRON`（默认每天 03:00）自动执行离线评测；`EVAL_SCHEDULE_INCLUDE_ANSWER=false` 只评测检索、不消耗模型额度。阈值只影响告警日志，不会中断服务。
+- `AGENT_MAX_STEPS` 控制深度研判单次最多工具调用轮数，默认 `3`；调大能处理更复杂的多步分析，但会增加模型调用次数和耗时。
 - 其余变量的含义与默认值见 [.env.example](.env.example) 和 [docker-compose.prod.yml](docker-compose.prod.yml)。
 
 ## 4. 手动部署
@@ -364,6 +368,9 @@ docker compose -f docker-compose.prod.yml down -v
 | `afs_rag_results` | 单次召回条数 |
 | `afs_rag_fallback_total` | 检索降级次数 |
 | `afs_rerank_failure_total{provider=...}` | 重排失败次数 |
+| `afs_agent_request_seconds{result="success\|degraded"}` | 深度研判请求耗时 |
+| `afs_agent_steps` | 单次研判实际工具调用轮数 |
+| `afs_agent_tool_seconds{tool=...,result=...}` | 各工具执行耗时与失败情况 |
 | `afs_eval_recall_at_k` 等 | 最近一次离线评测的质量指标 |
 
 常用命令：

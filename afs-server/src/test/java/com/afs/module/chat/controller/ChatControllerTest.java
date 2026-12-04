@@ -66,7 +66,7 @@ class ChatControllerTest {
         ChatSession session = new ChatSession();
         session.setId(1L);
         session.setTitle("防骗咨询");
-        when(chatService.getUserSessions(1L)).thenReturn(List.of(session));
+        when(chatService.getUserSessions(1L, null)).thenReturn(List.of(session));
 
         mockMvc.perform(get("/api/chat/sessions").requestAttr(AuthInterceptor.USER_ID_ATTRIBUTE, 1L))
                 .andExpect(status().isOk())

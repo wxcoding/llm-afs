@@ -5,8 +5,19 @@
       <el-avatar v-else :size="36" :src="userAvatar" class="user-avatar">{{ userInitial }}</el-avatar>
     </div>
     <div class="message-body">
+      <div v-if="msg.agentMode && msg.steps && msg.steps.length" class="agent-timeline">
+        <div v-for="(step, si) in msg.steps" :key="si" class="agent-step">
+          <span class="agent-step-dot" :class="{ done: step.status === 'done', failed: step.ok === false }"></span>
+          <span class="agent-step-name">{{ toolLabel(step.name) }}</span>
+          <span class="agent-step-summary">{{ step.summary || '执行中...' }}</span>
+        </div>
+      </div>
+      <div v-if="msg.risk" class="risk-badge" :class="'risk-' + String(msg.risk.level).toLowerCase()">
+        风险等级：{{ riskText(msg.risk.level) }}（{{ msg.risk.score }} 分）
+        <span v-if="msg.risk.signals && msg.risk.signals.length"> · 命中 {{ msg.risk.signals.length }} 项可疑话术</span>
+      </div>
       <div v-if="loading && !msg.content" class="message-loading">
-        <span class="loading-dots">正在检索知识库并生成回答...</span>
+        <span class="loading-dots">{{ msg.agentMode ? '正在进行多步研判...' : '正在检索知识库并生成回答...' }}</span>
       </div>
       <div v-if="msg.content" class="message-content" :class="{ streaming: loading }">
         <div class="markdown-body" @click="handleContentClick" v-html="renderedContent"></div>
@@ -100,6 +111,17 @@ const props = defineProps({
 })
 
 const emit = defineEmits(['toggle-sources', 'open-source', 'regenerate'])
+
+// 深度研判过程展示：工具名与风险等级
+const TOOL_LABELS = {
+  searchKnowledge: '检索防范知识',
+  searchScamCase: '检索相似案例',
+  assessRisk: '评估风险等级',
+  getReportGuide: '生成报告结构'
+}
+const toolLabel = name => TOOL_LABELS[name] || name
+const RISK_LABELS = { HIGH: '高危', MEDIUM: '中危', LOW: '低危' }
+const riskText = level => RISK_LABELS[level] || level || '未知'
 
 const userStore = useUserStore()
 // 用户头像优先取个人资料，未设置或加载失败时回退到默认头像 / 昵称首字
@@ -497,6 +519,75 @@ const formattedTime = computed(() => formatTime(props.msg.createTime))
 
 .message.user .markdown-body :deep(code) {
   background: rgba(255, 255, 255, 0.2);
+}
+
+/* 深度研判：工具调用时间线与风险徽章 */
+.agent-timeline {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 10px;
+  padding: 8px 12px;
+  background: #f7f9fc;
+  border: 1px solid #e6ebf2;
+  border-radius: 8px;
+}
+
+.agent-step {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--brand-text-sub);
+}
+
+.agent-step-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #c0c4cc;
+  flex-shrink: 0;
+}
+
+.agent-step-dot.done {
+  background: #67c23a;
+}
+
+.agent-step-dot.failed {
+  background: #f56c6c;
+}
+
+.agent-step-name {
+  font-weight: 600;
+  color: var(--brand-text-main);
+}
+
+.risk-badge {
+  display: inline-flex;
+  align-items: center;
+  margin-bottom: 10px;
+  padding: 6px 12px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.risk-high {
+  background: #fef0f0;
+  color: #f56c6c;
+  border: 1px solid #fde2e2;
+}
+
+.risk-medium {
+  background: #fdf6ec;
+  color: #e6a23c;
+  border: 1px solid #faecd8;
+}
+
+.risk-low {
+  background: #f0f9eb;
+  color: #67c23a;
+  border: 1px solid #e1f3d8;
 }
 
 .message-sources {

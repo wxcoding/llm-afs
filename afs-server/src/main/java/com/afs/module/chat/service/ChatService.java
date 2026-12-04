@@ -130,6 +130,7 @@ public class ChatService {
             session.setUserId(userId);
             session.setTitle(content.length() > 20 ? content.substring(0, 20) + "..." : content);
             session.setCreateTime(LocalDateTime.now());
+            session.setMode("chat");
             sessionMapper.insert(session);
             sessionId = session.getId();
         }
@@ -627,11 +628,22 @@ public class ChatService {
      * @return 会话列表，按创建时间倒序排列
      */
     public List<ChatSession> getUserSessions(Long userId) {
-        return sessionMapper.selectList(
-                new QueryWrapper<ChatSession>()
-                        .eq("user_id", userId)
-                        .orderByDesc("create_time")
-        );
+        return getUserSessions(userId, null);
+    }
+
+    /**
+     * 按模式查询会话列表；mode 为空时返回全部。
+     *
+     * @param userId 用户ID
+     * @param mode   会话模式（chat / agent），为空表示不过滤
+     * @return 会话列表，按创建时间倒序排列
+     */
+    public List<ChatSession> getUserSessions(Long userId, String mode) {
+        QueryWrapper<ChatSession> query = new QueryWrapper<ChatSession>().eq("user_id", userId);
+        if (mode != null && !mode.isBlank()) {
+            query.eq("mode", mode);
+        }
+        return sessionMapper.selectList(query.orderByDesc("create_time"));
     }
 
     /**

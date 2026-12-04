@@ -1,7 +1,7 @@
 import request from '@/utils/request'
 
-export const getChatSessions = () => {
-  return request.get('/chat/sessions')
+export const getChatSessions = (mode) => {
+  return request.get('/chat/sessions', { params: mode ? { mode } : {} })
 }
 
 export const getSessionMessages = (sessionId) => {

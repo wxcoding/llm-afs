@@ -23,8 +23,15 @@
             <el-icon :size="18"><Plus /></el-icon>
           </el-button>
         </div>
+        <div class="chat-mode-bar">
+          <el-radio-group v-model="mode" size="small" @change="handleModeChange">
+            <el-radio-button value="chat">快速问答</el-radio-button>
+            <el-radio-button value="agent">深度研判</el-radio-button>
+          </el-radio-group>
+          <span v-if="mode === 'agent'" class="mode-hint">粘贴可疑短信、聊天记录或转账描述，进行多步研判</span>
+        </div>
         <div ref="messagesContainer" class="chat-messages">
-          <QuickQuestions v-if="messages.length === 0" :groups="questionGroups" @select="sendQuickQuestion" />
+          <QuickQuestions v-if="messages.length === 0" :groups="mode === 'agent' ? agentQuestionGroups : questionGroups" @select="sendQuickQuestion" />
 
           <MessageBubble
             v-for="(msg, index) in messages"
@@ -66,6 +73,8 @@ const messages = ref([])
 const inputMessage = ref('')
 const loading = ref(false)
 const messagesContainer = ref(null)
+// chat=快速 RAG 问答，agent=深度研判；两种会话在数据库按 mode 隔离
+const mode = ref('chat')
 // 移动端：会话列表改为抽屉，避免固定 240px 侧栏挤压主区域
 const isMobile = ref(false)
 const sessionDrawerOpen = ref(false)
@@ -94,10 +103,29 @@ const questionGroups = [
   }
 ]
 
+const agentQuestionGroups = [
+  {
+    label: '可疑短信',
+    icon: Search,
+    questions: [
+      '您的账户涉嫌洗钱，请将资金转入安全账户，否则将被冻结',
+      '点击链接领取退款，需先缴纳保证金'
+    ]
+  },
+  {
+    label: '转账要求',
+    icon: Lock,
+    questions: [
+      '对方让我共享屏幕并转账到安全账户',
+      '导师带我投资，承诺稳赚不赔，让我先垫付'
+    ]
+  }
+]
+
 const loadSessions = async () => {
   if (!userStore.isLoggedIn) return
   try {
-    const res = await getChatSessions()
+    const res = await getChatSessions(mode.value)
     if (res.success) {
       sessions.value = res.data || []
     }
@@ -116,7 +144,11 @@ const loadHistory = async (id) => {
       // 历史消息没有来源记录时，按"未引用知识库"展示
       noEvidence: m.role === 'assistant' && !m.sources,
       degraded: m.degraded === true,
-      showSources: false
+      showSources: false,
+      // 历史消息不落库工具过程，只恢复最终回答
+      steps: [],
+      risk: null,
+      agentMode: mode.value === 'agent'
     }))
     scrollToBottom()
   } catch (e) {
@@ -143,6 +175,15 @@ const newChat = () => {
   inputMessage.value = ''
 }
 
+// 切换模式时开启一段新的会话，避免快速问答和深度研判的历史互相污染
+const handleModeChange = () => {
+  if (loading.value) interruptGeneration()
+  sessionId.value = null
+  messages.value = []
+  inputMessage.value = ''
+  loadSessions().catch(() => {})
+}
+
 const closeSessionDrawer = () => {
   sessionDrawerOpen.value = false
 }
@@ -164,7 +205,7 @@ const syncMobile = (event) => {
 }
 
 const currentSessionTitle = computed(
-  () => sessions.value.find(s => s.id === sessionId.value)?.title || '智能问答'
+  () => sessions.value.find(s => s.id === sessionId.value)?.title || (mode.value === 'agent' ? '深度研判' : '智能问答')
 )
 
 const deleteSession = async (id) => {
@@ -238,14 +279,19 @@ const sendMessage = async (content) => {
       noEvidence: false,
       degraded: false,
       stopped: false,
-      showSources: false
+      showSources: false,
+      // 深度研判的工具调用过程与风险徽章
+      steps: [],
+      risk: null,
+      agentMode: mode.value === 'agent'
     }
     const assistantIndex = messages.value.length
     messages.value.push(assistantMessage)
 
     const controller = new AbortController()
     abortController = controller
-    const response = await fetch('/api/chat/send', {
+    const endpoint = mode.value === 'agent' ? '/api/chat/agent/stream' : '/api/chat/send'
+    const response = await fetch(endpoint, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -291,6 +337,33 @@ const sendMessage = async (content) => {
         // 前端据此展示"知识库原文摘录"，因此此处不清空来源
         if (json.degraded) {
           messages.value[assistantIndex].degraded = true
+        }
+        // 深度研判过程事件：工具开始/结束与风险等级
+        if (json.type === 'tool_start') {
+          const target = messages.value[assistantIndex]
+          target.steps = [...(target.steps || []), {
+            name: json.tool,
+            args: json.args,
+            status: 'running',
+            summary: ''
+          }]
+        }
+        if (json.type === 'tool_result') {
+          const target = messages.value[assistantIndex]
+          const step = [...(target.steps || [])].reverse()
+            .find(s => s.name === json.tool && s.status === 'running')
+          if (step) {
+            step.status = 'done'
+            step.summary = json.summary
+            step.ok = json.ok
+          }
+        }
+        if (json.type === 'risk') {
+          messages.value[assistantIndex].risk = {
+            level: json.level,
+            score: json.score,
+            signals: json.signals || []
+          }
         }
         if (json.content) {
           messages.value[assistantIndex].content += json.content
@@ -443,6 +516,19 @@ onUnmounted(() => {
   min-width: 0;
 }
 
+.chat-mode-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 24px 0;
+  background: #ffffff;
+}
+
+.mode-hint {
+  font-size: 12px;
+  color: var(--brand-text-sub);
+}
+
 .chat-messages {
   flex: 1;
   overflow-y: auto;
@@ -515,6 +601,14 @@ onUnmounted(() => {
 
   .chat-messages {
     padding: 16px;
+  }
+
+  .chat-mode-bar {
+    padding: 10px 16px 0;
+  }
+
+  .mode-hint {
+    display: none;
   }
 
   .chat-input {

@@ -18,6 +18,6 @@ class RagContextBuilderTest {
                 Map.of("source", "诈骗案例", "content", "受害人向陌生账户转账")
         ));
 
-        assertEquals("【知识库 - 防骗指南】\n不要向陌生账户转账\n\n【诈骗案例】\n受害人向陌生账户转账", context);
+        assertEquals("[1] 【知识库 - 防骗指南】\n不要向陌生账户转账\n\n[2] 【诈骗案例】\n受害人向陌生账户转账", context);
     }
 }

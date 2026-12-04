@@ -31,6 +31,9 @@ public class ChatSession {
     /** 会话创建时间 */
     private LocalDateTime createTime;
 
+    /** 会话模式：chat-快速问答，agent-深度研判 */
+    private String mode;
+
     /** 较早对话的压缩摘要，超过阈值后由系统生成（内部提示词上下文，不返回给前端） */
     @JsonIgnore
     private String contextSummary;
