@@ -5,7 +5,7 @@
         <ShieldIcon :size="24" class="title-icon" />
         防诈骗问答助手
       </h2>
-      <p class="welcome-sub">基于专业反诈知识库，为您解答各类诈骗手法与应对方法</p>
+      <p class="welcome-sub">{{ subtitle }}</p>
     </div>
 
     <div class="urgent-banner">
@@ -38,25 +38,33 @@
 </template>
 
 <script setup>
+import { computed } from 'vue'
 import { WarningFilled, ArrowRight, Phone } from '@element-plus/icons-vue'
 import ShieldIcon from '@/components/common/ShieldIcon.vue'
 
-defineProps({
-  groups: { type: Array, default: () => [] }
+const props = defineProps({
+  groups: { type: Array, default: () => [] },
+  mode: { type: String, default: 'chat' }
 })
 
 defineEmits(['select'])
+
+const subtitle = computed(() =>
+  props.mode === 'agent'
+    ? '粘贴可疑短信、聊天记录或链接，进行多步风险研判'
+    : '基于专业反诈知识库，为您解答各类诈骗手法与应对方法'
+)
 </script>
 
 <style scoped>
 .welcome-tip {
   max-width: 640px;
   margin: 0 auto;
-  padding: 48px 20px;
+  padding: 32px 20px;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 20px;
+  gap: 24px;
 }
 
 /* 顶部品牌区 */
@@ -134,7 +142,7 @@ defineEmits(['select'])
   width: 100%;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 20px;
 }
 
 .group-label {
@@ -147,7 +155,7 @@ defineEmits(['select'])
 .group-cards {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 10px;
 }
 
 .q-card {

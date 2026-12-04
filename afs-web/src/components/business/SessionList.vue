@@ -5,6 +5,15 @@
         <el-icon style="margin-right: 4px"><Plus /></el-icon>
         新对话
       </el-button>
+      <div class="sidebar-search">
+        <el-input
+          v-model="searchKeyword"
+          size="small"
+          placeholder="搜索会话"
+          clearable
+          :prefix-icon="Search"
+        />
+      </div>
     </div>
     <div class="session-list">
       <template v-for="group in groupedSessions" :key="group.label">
@@ -12,6 +21,7 @@
         <div
           v-for="session in group.items"
           :key="session.id"
+          :title="session.title"
           :class="['session-item', { active: currentSessionId === session.id }]"
           @click="handleSelect(session)"
         >
@@ -71,7 +81,7 @@
 <script setup>
 import { ref, computed, nextTick } from 'vue'
 import { useRouter } from 'vue-router'
-import { Plus, Delete, Edit, MoreFilled, ChatLineRound } from '@element-plus/icons-vue'
+import { Plus, Delete, Edit, MoreFilled, ChatLineRound, Search } from '@element-plus/icons-vue'
 import { storeToRefs } from 'pinia'
 import { useUserStore } from '@/stores/user'
 import { logout as logoutApi } from '@/api/user'
@@ -91,6 +101,8 @@ const { user } = storeToRefs(userStore)
 const editingId = ref(null)
 const editingTitle = ref('')
 const editInputRef = ref(null)
+// 会话搜索：仅影响列表展示，不改动数据
+const searchKeyword = ref('')
 
 const handleSelect = (session) => {
   if (editingId.value === session.id) return
@@ -135,7 +147,12 @@ const groupedSessions = computed(() => {
   const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
   const DAY = 24 * 60 * 60 * 1000
 
-  for (const s of props.sessions) {
+  const kw = searchKeyword.value.trim().toLowerCase()
+  const list = kw
+    ? props.sessions.filter(s => (s.title || '').toLowerCase().includes(kw))
+    : props.sessions
+
+  for (const s of list) {
     const t = s.createTime ? new Date(String(s.createTime).replace(' ', 'T')).getTime() : NaN
     if (Number.isNaN(t)) {
       groups[3].items.push(s)
@@ -173,13 +190,17 @@ const handleUserCommand = async (command) => {
   border-right: 1px solid var(--brand-border-color-lighter);
   display: flex;
   flex-direction: column;
-  background: #ffffff;
+  background: #fafbfc;
   flex-shrink: 0;
 }
 
 .sidebar-header {
   padding: 12px;
   border-bottom: 1px solid #f0f0f0;
+}
+
+.sidebar-search {
+  margin-top: 10px;
 }
 
 .new-chat-btn {
@@ -210,6 +231,7 @@ const handleUserCommand = async (command) => {
   font-weight: 500;
   color: var(--brand-text-sub);
   padding: 8px 12px 4px;
+  letter-spacing: 0.3px;
 }
 
 .group-label:not(:first-child) {
@@ -236,6 +258,7 @@ const handleUserCommand = async (command) => {
 .session-item.active {
   background-color: var(--el-color-primary-light-9);
   color: var(--brand-primary);
+  box-shadow: inset 3px 0 0 var(--brand-primary);
 }
 
 .session-item.active .session-title {
@@ -246,11 +269,14 @@ const handleUserCommand = async (command) => {
 .session-title {
   flex: 1;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   font-size: 13px;
+  line-height: 1.4;
   color: #303133;
   min-width: 0;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  word-break: break-word;
 }
 
 .session-icon {

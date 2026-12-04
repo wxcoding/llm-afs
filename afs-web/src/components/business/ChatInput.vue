@@ -6,12 +6,12 @@
         type="textarea"
         :autosize="{ minRows: 1, maxRows: 6 }"
         resize="none"
-        placeholder="输入你的问题，Enter 发送，Shift+Enter 换行"
+        :placeholder="placeholder"
         :disabled="loading"
         @keydown.enter.exact="handleEnter"
       />
       <div class="input-bar">
-        <span class="input-tip">基于防诈知识库检索增强</span>
+        <span class="input-tip">{{ tip }}</span>
         <button v-if="loading" class="stop-btn" title="停止生成" @click="handleStop">
           <el-icon :size="14"><VideoPause /></el-icon>
         </button>
@@ -29,14 +29,23 @@
 </template>
 
 <script setup>
-import { ref } from 'vue'
+import { ref, computed } from 'vue'
 import { Promotion, VideoPause } from '@element-plus/icons-vue'
 
 const props = defineProps({
-  loading: { type: Boolean, default: false }
+  loading: { type: Boolean, default: false },
+  mode: { type: String, default: 'chat' }
 })
 
 const emit = defineEmits(['send', 'stop'])
+
+const isAgent = computed(() => props.mode === 'agent')
+const placeholder = computed(() =>
+  isAgent.value
+    ? '粘贴可疑短信、链接或聊天记录，Enter 发送，Shift+Enter 换行'
+    : '输入你的问题，Enter 发送，Shift+Enter 换行'
+)
+const tip = computed(() => (isAgent.value ? '多步工具研判 · 结果仅供参考' : '基于防诈知识库检索增强'))
 
 const inputValue = ref('')
 

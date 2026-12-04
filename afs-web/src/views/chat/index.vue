@@ -24,14 +24,31 @@
           </el-button>
         </div>
         <div class="chat-mode-bar">
-          <el-radio-group v-model="mode" size="small" @change="handleModeChange">
-            <el-radio-button value="chat">快速问答</el-radio-button>
-            <el-radio-button value="agent">深度研判</el-radio-button>
-          </el-radio-group>
-          <span v-if="mode === 'agent'" class="mode-hint">粘贴可疑短信、聊天记录或转账描述，进行多步研判</span>
+          <div class="mode-inner">
+            <el-radio-group v-model="mode" size="small" @change="handleModeChange">
+              <el-radio-button value="chat">快速问答</el-radio-button>
+              <el-radio-button value="agent">深度研判</el-radio-button>
+            </el-radio-group>
+            <p v-if="mode === 'agent'" class="mode-hint">粘贴可疑短信、聊天记录或转账描述，进行多步研判</p>
+          </div>
         </div>
-        <div ref="messagesContainer" class="chat-messages">
-          <QuickQuestions v-if="messages.length === 0" :groups="mode === 'agent' ? agentQuestionGroups : questionGroups" @select="sendQuickQuestion" />
+        <div
+          ref="messagesContainer"
+          class="chat-messages"
+          :class="{ 'is-empty': !historyLoading && messages.length === 0 }"
+        >
+          <ContentSkeleton
+            v-if="historyLoading && messages.length === 0"
+            class="chat-skeleton"
+            variant="list"
+            :count="3"
+          />
+          <QuickQuestions
+            v-else-if="messages.length === 0"
+            :groups="mode === 'agent' ? agentQuestionGroups : questionGroups"
+            :mode="mode"
+            @select="sendQuickQuestion"
+          />
 
           <MessageBubble
             v-for="(msg, index) in messages"
@@ -45,7 +62,7 @@
           />
         </div>
 
-        <ChatInput v-model="inputMessage" :loading="loading" @send="sendMessage" @stop="stopGeneration" />
+        <ChatInput v-model="inputMessage" :loading="loading" :mode="mode" @send="sendMessage" @stop="stopGeneration" />
       </div>
     </div>
   </div>
@@ -61,6 +78,7 @@ import SessionList from '@/components/business/SessionList.vue'
 import MessageBubble from '@/components/business/MessageBubble.vue'
 import ChatInput from '@/components/business/ChatInput.vue'
 import QuickQuestions from '@/components/business/QuickQuestions.vue'
+import ContentSkeleton from '@/components/common/ContentSkeleton.vue'
 import { useUserStore } from '@/stores/user'
 
 const route = useRoute()
@@ -72,6 +90,8 @@ const sessions = ref([])
 const messages = ref([])
 const inputMessage = ref('')
 const loading = ref(false)
+// 历史消息加载中：用于首屏骨架屏，避免切换会话时闪空
+const historyLoading = ref(false)
 const messagesContainer = ref(null)
 // chat=快速 RAG 问答，agent=深度研判；两种会话在数据库按 mode 隔离
 const mode = ref('chat')
@@ -135,6 +155,7 @@ const loadSessions = async () => {
 }
 
 const loadHistory = async (id) => {
+  historyLoading.value = true
   try {
     const res = await getSessionMessages(id)
     if (!res.success) return
@@ -153,6 +174,8 @@ const loadHistory = async (id) => {
     scrollToBottom()
   } catch (e) {
     // 静默失败：历史消息加载异常时保持当前内容
+  } finally {
+    historyLoading.value = false
   }
 }
 
@@ -518,15 +541,36 @@ onUnmounted(() => {
 
 .chat-mode-bar {
   display: flex;
-  align-items: center;
-  gap: 12px;
+  justify-content: center;
   padding: 12px 24px 0;
   background: #ffffff;
 }
 
+.mode-inner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  max-width: 800px;
+}
+
 .mode-hint {
+  margin: 0;
+  text-align: center;
   font-size: 12px;
   color: var(--brand-text-sub);
+}
+
+/* 空状态：整块垂直居中，避免头重脚轻 */
+.chat-messages.is-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.chat-skeleton {
+  width: 100%;
 }
 
 .chat-messages {
