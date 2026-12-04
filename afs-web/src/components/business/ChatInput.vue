@@ -8,6 +8,8 @@
         resize="none"
         :placeholder="placeholder"
         :disabled="loading"
+        :maxlength="4000"
+        show-word-limit
         @keydown.enter.exact="handleEnter"
       />
       <div class="input-bar">

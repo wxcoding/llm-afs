@@ -1,6 +1,5 @@
 package com.afs.module.agent.controller;
 
-import com.afs.exception.BusinessException;
 import com.afs.module.agent.service.AgentChatService;
 import com.afs.module.chat.dto.SendMessageDTO;
 import com.afs.security.AuthInterceptor;
@@ -8,8 +7,8 @@ import com.afs.security.ChatRateLimiter;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.codec.ServerSentEvent;
 import org.springframework.web.bind.annotation.CrossOrigin;
@@ -34,9 +33,6 @@ import reactor.core.publisher.Flux;
 @CrossOrigin
 public class AgentChatController {
 
-    /** 单次生成请求的最大内容长度（字符数） */
-    private static final int MAX_CONTENT_LENGTH = 4000;
-
     /** 深度研判服务 */
     private final AgentChatService agentChatService;
 
@@ -52,14 +48,10 @@ public class AgentChatController {
      */
     @Operation(summary = "深度研判", description = "对可疑短信、聊天记录或转账描述做多步工具调用分析")
     @PostMapping(value = "/agent/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
-    public Flux<ServerSentEvent<String>> analyze(@RequestBody SendMessageDTO request,
+    public Flux<ServerSentEvent<String>> analyze(@Valid @RequestBody SendMessageDTO request,
                                                  HttpServletRequest httpRequest) {
         Long userId = (Long) httpRequest.getAttribute(AuthInterceptor.USER_ID_ATTRIBUTE);
-        // 内容长度上限校验（非法请求不消耗限流配额）
         String content = request.getContent();
-        if (content != null && content.length() > MAX_CONTENT_LENGTH) {
-            throw new BusinessException(HttpStatus.BAD_REQUEST, "内容过长，最多 4000 字");
-        }
         chatRateLimiter.acquire(userId);
         try {
             return agentChatService.analyzeStream(userId, request.getSessionId(), content)

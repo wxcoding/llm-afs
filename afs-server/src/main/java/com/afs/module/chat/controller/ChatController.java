@@ -1,6 +1,5 @@
 package com.afs.module.chat.controller;
 
-import com.afs.exception.BusinessException;
 import com.afs.security.AuthInterceptor;
 import com.afs.security.ChatRateLimiter;
 import com.afs.common.Result;
@@ -12,8 +11,8 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.codec.ServerSentEvent;
 import org.springframework.web.bind.annotation.*;
@@ -35,9 +34,6 @@ import java.util.Map;
 @RequestMapping("/api/chat")
 public class ChatController {
 
-    /** 单次生成请求的最大内容长度（字符数） */
-    private static final int MAX_CONTENT_LENGTH = 4000;
-
     /** 聊天服务 */
     private final ChatService chatService;
 
@@ -53,14 +49,10 @@ public class ChatController {
      */
     @Operation(summary = "发送消息并获取流式响应", description = "通过 SSE (Server-Sent Events) 技术实时推送 AI 回复内容")
     @PostMapping(value = "/send", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
-    public Flux<ServerSentEvent<String>> send(@RequestBody SendMessageDTO request, HttpServletRequest httpRequest) {
+    public Flux<ServerSentEvent<String>> send(@Valid @RequestBody SendMessageDTO request, HttpServletRequest httpRequest) {
         // 用户身份取自登录令牌，不信任前端传入
         Long userId = (Long) httpRequest.getAttribute(AuthInterceptor.USER_ID_ATTRIBUTE);
-        // 内容长度上限校验（非法请求不消耗限流配额）
         String content = request.getContent();
-        if (content != null && content.length() > MAX_CONTENT_LENGTH) {
-            throw new BusinessException(HttpStatus.BAD_REQUEST, "内容过长，最多 4000 字");
-        }
         chatRateLimiter.acquire(userId);
         try {
             return chatService.sendMessageStream(userId, request.getSessionId(), content)

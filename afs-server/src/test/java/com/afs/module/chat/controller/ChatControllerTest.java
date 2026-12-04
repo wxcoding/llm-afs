@@ -15,6 +15,7 @@ import org.springframework.http.codec.ServerSentEvent;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.validation.beanvalidation.LocalValidatorFactoryBean;
 import reactor.core.publisher.Flux;
 import reactor.test.StepVerifier;
 
@@ -31,6 +32,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  *
  * 基于 MockMvc standalone 模式验证 REST 端点的入参传递与响应封装，
  * 流式端点通过方法直调验证 Flux 透传；userId 统一模拟 AuthInterceptor 写入的 request attribute。
+ * 入参校验用例通过 MockMvc POST 走完整的 @Valid 绑定层，避免方法直调绕过校验。
  */
 class ChatControllerTest {
 
@@ -44,8 +46,14 @@ class ChatControllerTest {
         chatService = mock(ChatService.class);
         chatRateLimiter = mock(ChatRateLimiter.class);
         chatController = new ChatController(chatService, chatRateLimiter);
-        mockMvc = MockMvcBuilders.standaloneSetup(chatController).build();
+        LocalValidatorFactoryBean validator = new LocalValidatorFactoryBean();
+        validator.afterPropertiesSet();
+        mockMvc = MockMvcBuilders.standaloneSetup(chatController)
+                .setValidator(validator)
+                .build();
     }
+
+    // ---- 方法直调用例：合法 content，绕过 @Valid 验证 ----
 
     @Test
     void 流式发送端点从请求属性取userId并透传Flux() {
@@ -66,24 +74,6 @@ class ChatControllerTest {
                 .verifyComplete();
         verify(chatService).sendMessageStream(1L, 5L, "你好");
         verify(chatRateLimiter).acquire(1L);
-    }
-
-    @Test
-    void 内容超过4000字返回400且不调用chatService() {
-        String longContent = "a".repeat(4001);
-        SendMessageDTO dto = new SendMessageDTO();
-        dto.setSessionId(5L);
-        dto.setContent(longContent);
-        MockHttpServletRequest httpRequest = new MockHttpServletRequest();
-        httpRequest.setAttribute(AuthInterceptor.USER_ID_ATTRIBUTE, 1L);
-
-        BusinessException ex = assertThrows(BusinessException.class,
-                () -> chatController.send(dto, httpRequest));
-
-        assertEquals(400, ex.getStatus().value());
-        assertEquals("内容过长，最多 4000 字", ex.getMessage());
-        verify(chatService, never()).sendMessageStream(anyLong(), anyLong(), any());
-        verify(chatRateLimiter, never()).acquire(anyLong());
     }
 
     @Test
@@ -120,6 +110,60 @@ class ChatControllerTest {
         assertEquals("请求过于频繁，请稍后再试", ex.getMessage());
         verify(chatService, never()).sendMessageStream(anyLong(), anyLong(), any());
     }
+
+    // ---- MockMvc POST 用例：走完整的 @Valid 绑定层验证校验拦截 ----
+
+    @Test
+    void 内容超过4000字返回400且不调用chatService() throws Exception {
+        String longContent = "a".repeat(4001);
+        mockMvc.perform(post("/api/chat/send")
+                        .requestAttr(AuthInterceptor.USER_ID_ATTRIBUTE, 1L)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"sessionId\":5,\"content\":\"" + longContent + "\"}"))
+                .andExpect(status().isBadRequest());
+
+        verify(chatService, never()).sendMessageStream(anyLong(), anyLong(), any());
+        verify(chatRateLimiter, never()).acquire(anyLong());
+    }
+
+    @Test
+    void content为null返回400且不调用chatService() throws Exception {
+        // content 字段缺失即 JSON 反序列化为 null
+        mockMvc.perform(post("/api/chat/send")
+                        .requestAttr(AuthInterceptor.USER_ID_ATTRIBUTE, 1L)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"sessionId\":5}"))
+                .andExpect(status().isBadRequest());
+
+        verify(chatService, never()).sendMessageStream(anyLong(), anyLong(), any());
+        verify(chatRateLimiter, never()).acquire(anyLong());
+    }
+
+    @Test
+    void content为空字符串返回400且不调用chatService() throws Exception {
+        mockMvc.perform(post("/api/chat/send")
+                        .requestAttr(AuthInterceptor.USER_ID_ATTRIBUTE, 1L)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"sessionId\":5,\"content\":\"\"}"))
+                .andExpect(status().isBadRequest());
+
+        verify(chatService, never()).sendMessageStream(anyLong(), anyLong(), any());
+        verify(chatRateLimiter, never()).acquire(anyLong());
+    }
+
+    @Test
+    void content为纯空白返回400且不调用chatService() throws Exception {
+        mockMvc.perform(post("/api/chat/send")
+                        .requestAttr(AuthInterceptor.USER_ID_ATTRIBUTE, 1L)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"sessionId\":5,\"content\":\"   \"}"))
+                .andExpect(status().isBadRequest());
+
+        verify(chatService, never()).sendMessageStream(anyLong(), anyLong(), any());
+        verify(chatRateLimiter, never()).acquire(anyLong());
+    }
+
+    // ---- 其余 MockMvc 端点测试 ----
 
     @Test
     void 获取会话列表返回统一成功结果() throws Exception {

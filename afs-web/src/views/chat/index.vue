@@ -287,7 +287,6 @@ const sendMessage = async (content) => {
 
   try {
     const params = {
-      userId: userStore.userId,
       content: content,
       sessionId: sessionId.value
     }
