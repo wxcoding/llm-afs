@@ -24,7 +24,13 @@
           </el-icon>
         </div>
         <div v-show="msg.showSources" class="sources-list">
-          <div v-for="(src, si) in msg.sources" :key="si" class="source-card">
+          <div
+            v-for="(src, si) in msg.sources"
+            :key="si"
+            class="source-card"
+            :class="{ clickable: !!src.id }"
+            @click="openSource(src)"
+          >
             <div class="source-card-top">
               <span :class="['source-badge', src.type === 'knowledge' ? 'is-knowledge' : 'is-case']">
                 {{ src.type === 'knowledge' ? '知识库' : '案例库' }}
@@ -65,7 +71,7 @@ const props = defineProps({
   loading: { type: Boolean, default: false }
 })
 
-defineEmits(['toggle-sources'])
+const emit = defineEmits(['toggle-sources', 'open-source'])
 
 const userStore = useUserStore()
 // 用户头像优先取个人资料，未设置或加载失败时回退到默认头像 / 昵称首字
@@ -130,6 +136,12 @@ const scorePercent = (score) => {
 const snippet = (text) => {
   const plain = String(text || '').replace(/\s+/g, ' ').trim()
   return plain.length > 90 ? `${plain.slice(0, 90)}…` : plain
+}
+
+// 点击来源卡片跳转到对应知识/案例详情；缺少 id 时不做跳转
+const openSource = (src) => {
+  if (!src?.id) return
+  emit('open-source', src)
 }
 
 // 时间展示规则：今天只显示时分，昨天加"昨天"，更早显示月日；跨年再补年份
@@ -457,9 +469,17 @@ const formattedTime = computed(() => formatTime(props.msg.createTime))
   transition: border-color 0.2s ease, box-shadow 0.2s ease;
 }
 
+.source-card.clickable {
+  cursor: pointer;
+}
+
 .source-card:hover {
   border-color: var(--brand-primary-light);
   box-shadow: var(--brand-shadow);
+}
+
+.source-card.clickable:hover .source-card-title {
+  color: var(--brand-primary);
 }
 
 .source-card-top {

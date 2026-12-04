@@ -109,7 +109,8 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount, nextTick } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus, Upload } from '@element-plus/icons-vue'
 import {
@@ -151,6 +152,24 @@ const form = ref({ id: null, title: '', category: '', content: '' })
 const uploadForm = ref({ category: '' })
 const userStore = useUserStore()
 const isAdmin = computed(() => userStore.isAdmin)
+
+const route = useRoute()
+const router = useRouter()
+
+// 从问答来源卡片跳转进来时，展开并定位到对应知识条目
+const openKnowledgeFromQuery = async () => {
+  const id = Number(route.query.id)
+  if (!id) return
+  if (!expandedIds.value.includes(id)) expandedIds.value.push(id)
+  await nextTick()
+  const el = document.querySelector(`[data-knowledge-id="${id}"]`)
+  if (el) {
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    el.classList.add('is-flash')
+    setTimeout(() => el.classList.remove('is-flash'), 2000)
+  }
+  router.replace({ path: '/knowledge' })
+}
 
 const categoryOptions = ref([])
 
@@ -381,9 +400,14 @@ const getStatusText = (status) => {
   return dict.getDictName('knowledge_status', status) || '已发布'
 }
 
-onMounted(() => {
+onMounted(async () => {
   initDicts()
-  loadKnowledge()
+  try {
+    await loadKnowledge()
+  } catch (e) {
+    // 拦截器已统一提示错误
+  }
+  openKnowledgeFromQuery()
 })
 
 onBeforeUnmount(() => {

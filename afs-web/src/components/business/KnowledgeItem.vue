@@ -2,6 +2,7 @@
   <div
     class="knowledge-item"
     :class="{ expanded: expanded }"
+    :data-knowledge-id="item.id"
   >
     <div class="knowledge-item-header" @click="$emit('toggle')">
       <div class="knowledge-item-left">
@@ -98,6 +99,18 @@ const vectorStatusPresentation = computed(() =>
 
 .knowledge-item.expanded {
   border-color: var(--brand-primary);
+}
+
+/* 从问答来源跳转过来时短暂高亮，帮助定位 */
+.knowledge-item.is-flash {
+  border-color: var(--brand-primary);
+  box-shadow: 0 0 0 3px rgba(64, 158, 255, 0.16);
+  animation: knowFlash 2s ease-out;
+}
+
+@keyframes knowFlash {
+  0% { background-color: rgba(64, 158, 255, 0.12); }
+  100% { background-color: transparent; }
 }
 
 .knowledge-item-header {

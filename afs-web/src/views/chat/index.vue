@@ -20,6 +20,7 @@
             :msg="msg"
             :loading="loading && index === messages.length - 1"
             @toggle-sources="toggleSources(index)"
+            @open-source="openSource"
           />
         </div>
 
@@ -320,6 +321,14 @@ const stopGeneration = () => {
 
 const sendQuickQuestion = (question) => {
   sendMessage(question)
+}
+
+// 来源卡片 → 详情：知识库展开并定位，案例直接打开详情弹窗
+const openSource = (src) => {
+  const id = Number(src.id)
+  if (!id) return
+  const path = src.type === 'knowledge' ? '/knowledge' : '/cases'
+  router.push({ path, query: { id } })
 }
 
 onMounted(() => {

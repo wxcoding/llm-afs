@@ -184,6 +184,7 @@
 
 <script setup>
 import { ref, computed, onMounted } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus, Phone, Connection, ChatDotRound, TrendCharts, WarningFilled, Clock, Edit, Delete } from '@element-plus/icons-vue'
 import { storeToRefs } from 'pinia'
@@ -197,6 +198,18 @@ import { getVectorStatusPresentation } from '@/utils/vectorStatus'
 
 // 仅管理员可见案例增删改操作
 const { isAdmin } = storeToRefs(useUserStore())
+
+const route = useRoute()
+const router = useRouter()
+
+// 从问答来源卡片跳转进来时，自动打开对应案例详情
+const openCaseFromQuery = () => {
+  const id = Number(route.query.id)
+  if (!id) return
+  const target = cases.value.find(c => c.id === id)
+  if (target) showDetail(target)
+  router.replace({ path: '/cases' })
+}
 
 
 // 类型元信息：统一驱动徽章配色与图标
@@ -450,8 +463,13 @@ const handleDelete = async (id) => {
   }
 }
 
-onMounted(() => {
-  loadCases()
+onMounted(async () => {
+  try {
+    await loadCases()
+  } catch (e) {
+    // 拦截器已统一提示错误
+  }
+  openCaseFromQuery()
   loadVectorStats()
   // 向量化状态轮询：有待处理任务时每 3 秒刷新，全部完成后停止
   let pollTimer = setInterval(async () => {
