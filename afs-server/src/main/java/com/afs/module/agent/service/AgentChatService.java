@@ -8,8 +8,9 @@ import com.afs.module.chat.entity.ChatSession;
 import com.afs.module.chat.mapper.ChatMessageMapper;
 import com.afs.module.chat.mapper.ChatSessionMapper;
 import com.afs.module.knowledge.service.KnowledgeService;
+import com.afs.util.ChatSessionSupport;
+import com.afs.util.SseEvents;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
-import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
@@ -130,7 +131,7 @@ public class AgentChatService {
             long start = System.currentTimeMillis();
             String result = "success";
             try {
-                sink.next(sse(toJson(Map.of("sessionId", session.getId(), "mode", MODE_AGENT))));
+                sink.next(SseEvents.wrap(SseEvents.toJson(Map.of("sessionId", session.getId(), "mode", MODE_AGENT), objectMapper)));
 
                 List<Message> conversation = buildConversation(session.getId(), content);
                 saveMessage(session.getId(), "user", content, false);
@@ -145,7 +146,7 @@ public class AgentChatService {
                 result = "degraded";
                 log.warn("深度研判失败，降级为检索摘要", e);
                 String fallback = buildFallback(content);
-                sink.next(sse(toJson(Map.of("degraded", true))));
+                sink.next(SseEvents.wrap(SseEvents.toJson(Map.of("degraded", true), objectMapper)));
                 emitContent(sink, fallback);
                 saveMessage(session.getId(), "assistant", fallback, true);
             } finally {
@@ -162,19 +163,13 @@ public class AgentChatService {
         if (sessionId == null) {
             ChatSession session = new ChatSession();
             session.setUserId(userId);
-            session.setTitle(content.length() > 20 ? content.substring(0, 20) + "..." : content);
+            session.setTitle(ChatSessionSupport.truncateTitle(content));
             session.setCreateTime(LocalDateTime.now());
             session.setMode(MODE_AGENT);
             sessionMapper.insert(session);
             return session;
         }
-        ChatSession session = sessionMapper.selectById(sessionId);
-        if (session == null) {
-            throw BusinessException.notFound("会话不存在");
-        }
-        if (!Objects.equals(session.getUserId(), userId)) {
-            throw BusinessException.forbidden("无权访问该会话");
-        }
+        ChatSession session = ChatSessionSupport.requireOwnedSession(sessionMapper, sessionId, userId);
         if (!MODE_AGENT.equals(session.getMode())) {
             throw BusinessException.badRequest("该会话不是深度研判会话");
         }
@@ -194,16 +189,7 @@ public class AgentChatService {
 
         List<Message> messages = new ArrayList<>();
         messages.add(new SystemMessage(SYSTEM_PROMPT));
-        for (ChatMessage message : history.subList(from, history.size())) {
-            if (message.getContent() == null || message.getContent().isBlank()) {
-                continue;
-            }
-            if ("user".equals(message.getRole())) {
-                messages.add(new UserMessage(message.getContent()));
-            } else if ("assistant".equals(message.getRole())) {
-                messages.add(new AssistantMessage(message.getContent()));
-            }
-        }
+        messages.addAll(ChatSessionSupport.toSpringAiMessages(history.subList(from, history.size())));
         messages.add(new UserMessage(content));
         return messages;
     }
@@ -252,7 +238,7 @@ public class AgentChatService {
                     toolResult = callback.call(toolCall.arguments());
                 } catch (Exception e) {
                     success = false;
-                    toolResult = toJson(Map.of("error", "工具执行失败: " + e.getMessage()));
+                    toolResult = SseEvents.toJson(Map.of("error", "工具执行失败: " + e.getMessage()), objectMapper);
                     log.warn("Agent 工具 {} 执行失败", toolCall.name(), e);
                 }
                 long elapsed = System.currentTimeMillis() - toolStart;
@@ -286,7 +272,7 @@ public class AgentChatService {
         event.put("type", "tool_start");
         event.put("tool", toolCall.name());
         event.put("args", truncate(toolCall.arguments(), ARG_PREVIEW_CHARS));
-        sink.next(sse(toJson(event)));
+        sink.next(SseEvents.wrap(SseEvents.toJson(event, objectMapper)));
     }
 
     /**
@@ -299,7 +285,7 @@ public class AgentChatService {
         event.put("tool", tool);
         event.put("ok", success);
         event.put("summary", summarizeToolResult(toolResult));
-        sink.next(sse(toJson(event)));
+        sink.next(SseEvents.wrap(SseEvents.toJson(event, objectMapper)));
     }
 
     /**
@@ -317,7 +303,7 @@ public class AgentChatService {
             event.put("level", node.path("level").asText());
             event.put("score", node.path("score").asInt());
             event.put("signals", objectMapper.convertValue(node.path("signals"), List.class));
-            sink.next(sse(toJson(event)));
+            sink.next(SseEvents.wrap(SseEvents.toJson(event, objectMapper)));
         } catch (Exception e) {
             log.debug("解析风险评估结果失败，跳过 risk 事件", e);
         }
@@ -387,7 +373,7 @@ public class AgentChatService {
     private void emitContent(FluxSink<ServerSentEvent<String>> sink, String text) {
         for (int i = 0; i < text.length(); i += CONTENT_CHUNK_SIZE) {
             int end = Math.min(i + CONTENT_CHUNK_SIZE, text.length());
-            sink.next(sse(toJson(Map.of("content", text.substring(i, end)))));
+            sink.next(SseEvents.wrap(SseEvents.toJson(Map.of("content", text.substring(i, end)), objectMapper)));
             if (end < text.length()) {
                 try {
                     Thread.sleep(CONTENT_CHUNK_DELAY_MILLIS);
@@ -414,24 +400,6 @@ public class AgentChatService {
         message.setDegraded(degraded);
         message.setCreateTime(LocalDateTime.now());
         messageMapper.insert(message);
-    }
-
-    /**
-     * 包装 SSE 事件。
-     */
-    private ServerSentEvent<String> sse(String payload) {
-        return ServerSentEvent.builder(payload).build();
-    }
-
-    /**
-     * 序列化为 JSON。
-     */
-    private String toJson(Object value) {
-        try {
-            return objectMapper.writeValueAsString(value);
-        } catch (JsonProcessingException e) {
-            throw new IllegalStateException("JSON 序列化失败", e);
-        }
     }
 
     /**

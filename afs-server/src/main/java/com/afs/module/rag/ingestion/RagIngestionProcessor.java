@@ -1,5 +1,6 @@
 package com.afs.module.rag.ingestion;
 
+import com.afs.enums.ContentStatus;
 import com.afs.enums.KnowledgeStatus;
 import com.afs.enums.VectorStatus;
 import com.afs.module.knowledge.entity.Knowledge;
@@ -75,7 +76,7 @@ public class RagIngestionProcessor {
         }
         updateCaseVectorStatus(id, VectorStatus.PROCESSING);
         try {
-            if ("ACTIVE".equals(scamCase.getStatus())
+            if (ContentStatus.ACTIVE.getCode().equals(scamCase.getStatus())
                     && scamCase.getContent() != null && !scamCase.getContent().isEmpty()) {
                 ragIngestionService.addScamCaseDocument(
                         scamCase.getId(), scamCase.getTitle(), scamCase.getType(),

@@ -12,6 +12,7 @@ import com.afs.module.rag.ingestion.RagIngestionDispatcher;
 import com.afs.module.rag.ingestion.RagIngestionService;
 import com.afs.module.rag.search.RagSearchService;
 import com.afs.util.DocumentParser;
+import com.afs.util.AuditSupport;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -582,19 +583,12 @@ public class KnowledgeService {
      */
     @Transactional
     public KnowledgeAudit approveAudit(Long auditId, Long auditUserId, String comment) {
-        KnowledgeAudit audit = auditMapper.selectById(auditId);
-        if (audit == null) {
-            throw BusinessException.notFound("审核记录不存在");
-        }
-        if (!"pending".equals(audit.getAuditStatus())) {
-            throw BusinessException.badRequest("审核记录已处理");
-        }
+        KnowledgeAudit audit = AuditSupport.requirePendingAudit(auditMapper, auditId, KnowledgeAudit::getAuditStatus);
 
         // 更新审核记录状态
-        audit.setAuditStatus("approved");
-        audit.setAuditUserId(auditUserId);
-        audit.setAuditComment(comment);
-        audit.setAuditTime(LocalDateTime.now());
+        AuditSupport.fillDecision(audit, auditUserId, comment, "approved",
+                KnowledgeAudit::setAuditStatus, KnowledgeAudit::setAuditUserId,
+                KnowledgeAudit::setAuditComment, KnowledgeAudit::setAuditTime);
         auditMapper.updateById(audit);
 
         if (audit.getKnowledgeId() != null) {
@@ -644,19 +638,12 @@ public class KnowledgeService {
      */
     @Transactional
     public KnowledgeAudit rejectAudit(Long auditId, Long auditUserId, String comment) {
-        KnowledgeAudit audit = auditMapper.selectById(auditId);
-        if (audit == null) {
-            throw BusinessException.notFound("审核记录不存在");
-        }
-        if (!"pending".equals(audit.getAuditStatus())) {
-            throw BusinessException.badRequest("审核记录已处理");
-        }
+        KnowledgeAudit audit = AuditSupport.requirePendingAudit(auditMapper, auditId, KnowledgeAudit::getAuditStatus);
 
         // 更新审核记录状态
-        audit.setAuditStatus("rejected");
-        audit.setAuditUserId(auditUserId);
-        audit.setAuditComment(comment);
-        audit.setAuditTime(LocalDateTime.now());
+        AuditSupport.fillDecision(audit, auditUserId, comment, "rejected",
+                KnowledgeAudit::setAuditStatus, KnowledgeAudit::setAuditUserId,
+                KnowledgeAudit::setAuditComment, KnowledgeAudit::setAuditTime);
         auditMapper.updateById(audit);
 
         // 仅当关联知识当前为 PENDING_REVIEW 时才改动，避免下架已发布内容

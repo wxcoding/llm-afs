@@ -3,6 +3,7 @@ package com.afs.module.scamcase.controller;
 import com.afs.common.annotation.RequireRole;
 import com.afs.common.Result;
 import com.afs.common.constant.Roles;
+import com.afs.enums.ContentStatus;
 import com.afs.exception.BusinessException;
 import com.afs.module.knowledge.service.KnowledgeService;
 import com.afs.module.scamcase.entity.CaseAudit;
@@ -61,7 +62,7 @@ public class ScamCaseController {
         // 待审核/已拒绝的案例只对管理员可见，避免普通用户把未发布内容当成正式案例
         if (!admin) {
             cases = cases.stream()
-                    .filter(c -> "ACTIVE".equals(c.getStatus()))
+                    .filter(c -> ContentStatus.ACTIVE.getCode().equals(c.getStatus()))
                     .toList();
         }
         return Result.success(cases);
@@ -80,7 +81,7 @@ public class ScamCaseController {
             HttpServletRequest request) {
         ScamCase scamCase = scamCaseService.getCaseById(id);
         boolean admin = Roles.ADMIN.equals(request.getAttribute(AuthInterceptor.ROLE_ATTRIBUTE));
-        if (!admin && scamCase != null && !"ACTIVE".equals(scamCase.getStatus())) {
+        if (!admin && scamCase != null && !ContentStatus.ACTIVE.getCode().equals(scamCase.getStatus())) {
             throw BusinessException.notFound("内容不存在");
         }
         return Result.success(scamCase);

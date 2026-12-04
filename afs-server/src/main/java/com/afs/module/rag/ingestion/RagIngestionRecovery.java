@@ -1,5 +1,6 @@
 package com.afs.module.rag.ingestion;
 
+import com.afs.enums.ContentStatus;
 import com.afs.enums.KnowledgeStatus;
 import com.afs.enums.VectorStatus;
 import com.afs.module.knowledge.entity.Knowledge;
@@ -58,7 +59,7 @@ public class RagIngestionRecovery implements ApplicationRunner {
 
         // 案例库中断任务（仅 ACTIVE 状态需要重新派发）
         List<ScamCase> interruptedCases = scamCaseMapper.selectList(new QueryWrapper<ScamCase>()
-                .eq("status", "ACTIVE")
+                .eq("status", ContentStatus.ACTIVE.getCode())
                 .in("vector_status", VectorStatus.PENDING.getCode(), VectorStatus.PROCESSING.getCode()));
         if (!interruptedCases.isEmpty()) {
             log.info("[RAG入库] 案例库发现 {} 条中断任务，重新派发", interruptedCases.size());

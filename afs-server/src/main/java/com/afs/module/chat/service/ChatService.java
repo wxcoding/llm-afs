@@ -9,8 +9,9 @@ import com.afs.module.chat.entity.ChatMessage;
 import com.afs.module.chat.entity.ChatSession;
 import com.afs.module.chat.mapper.ChatMessageMapper;
 import com.afs.module.chat.mapper.ChatSessionMapper;
+import com.afs.util.ChatSessionSupport;
+import com.afs.util.SseEvents;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
-import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -109,7 +110,7 @@ public class ChatService {
     public Flux<ServerSentEvent<String>> sendMessageStream(Long userId, Long sessionId, String content) {
         // 追加消息到已有会话前必须校验归属，防止向他人会话写入消息
         if (sessionId != null) {
-            requireOwnedSession(sessionId, userId);
+            ChatSessionSupport.requireOwnedSession(sessionMapper, sessionId, userId);
         }
         return Flux.defer(() -> prepareAndChat(userId, sessionId, content))
                 .subscribeOn(Schedulers.boundedElastic());
@@ -129,7 +130,7 @@ public class ChatService {
             // 新建会话，自动生成标题（截取前20个字符）
             ChatSession session = new ChatSession();
             session.setUserId(userId);
-            session.setTitle(content.length() > 20 ? content.substring(0, 20) + "..." : content);
+            session.setTitle(ChatSessionSupport.truncateTitle(content));
             session.setCreateTime(LocalDateTime.now());
             session.setMode("chat");
             sessionMapper.insert(session);
@@ -174,7 +175,7 @@ public class ChatService {
         // 头部事件：会话ID + 是否有可引用来源
         // 来源本身在首个内容块到达时才下发，避免 AI 调用失败时"先显示来源又立刻清空"
         List<ServerSentEvent<String>> head = new ArrayList<>();
-        head.add(sse(toJson(Map.of("sessionId", sessionId, "noEvidence", displaySources.isEmpty()))));
+        head.add(SseEvents.wrap(SseEvents.toJson(Map.of("sessionId", sessionId, "noEvidence", displaySources.isEmpty()), objectMapper)));
 
         return Flux.concat(Flux.fromIterable(head),
                 callAIStreamWithRag(sessionId, content, context, displaySources));
@@ -259,10 +260,10 @@ public class ChatService {
                         }
                         responseBuilder.append(chunk);
                     })
-                    .map(chunk -> sse(toJson(Map.of("content", chunk))))
+                    .map(chunk -> SseEvents.wrap(SseEvents.toJson(Map.of("content", chunk), objectMapper)))
                     .flatMap(event -> {
                         if (sourcesSent.compareAndSet(false, true) && sources != null && !sources.isEmpty()) {
-                            return Flux.just(sse(toJson(Map.of("sources", sources))), event);
+                            return Flux.just(SseEvents.wrap(SseEvents.toJson(Map.of("sources", sources), objectMapper)), event);
                         }
                         return Flux.just(event);
                     })
@@ -441,13 +442,13 @@ public class ChatService {
     private Flux<ServerSentEvent<String>> degradedStream(String mockText,
                                                          List<Map<String, Object>> sources) {
         List<ServerSentEvent<String>> events = new ArrayList<>();
-        events.add(sse(toJson(Map.of("degraded", true))));
+        events.add(SseEvents.wrap(SseEvents.toJson(Map.of("degraded", true), objectMapper)));
         if (sources != null && !sources.isEmpty()) {
-            events.add(sse(toJson(Map.of("sources", sources))));
+            events.add(SseEvents.wrap(SseEvents.toJson(Map.of("sources", sources), objectMapper)));
         }
         for (int i = 0; i < mockText.length(); i += 50) {
             int end = Math.min(i + 50, mockText.length());
-            events.add(sse(toJson(Map.of("content", mockText.substring(i, end)))));
+            events.add(SseEvents.wrap(SseEvents.toJson(Map.of("content", mockText.substring(i, end)), objectMapper)));
         }
         return Flux.fromIterable(events);
     }
@@ -469,35 +470,10 @@ public class ChatService {
         assistantMsg.setSessionId(sessionId);
         assistantMsg.setRole("assistant");
         assistantMsg.setContent(content);
-        assistantMsg.setSources(sources == null || sources.isEmpty() ? null : toJson(sources));
+        assistantMsg.setSources(sources == null || sources.isEmpty() ? null : SseEvents.toJson(sources, objectMapper));
         assistantMsg.setDegraded(degraded);
         assistantMsg.setCreateTime(LocalDateTime.now());
         messageMapper.insert(assistantMsg);
-    }
-
-    /**
-     * 将负载字符串包装为 SSE 事件对象
-     *
-     * @param payload 事件负载内容
-     * @return SSE 事件对象
-     */
-    private ServerSentEvent<String> sse(String payload) {
-        return ServerSentEvent.builder(payload).build();
-    }
-
-    /**
-     * 将对象序列化为 JSON 字符串
-     *
-     * @param value 待序列化的对象
-     * @return JSON 字符串
-     * @throws IllegalStateException 序列化失败时抛出
-     */
-    private String toJson(Object value) {
-        try {
-            return objectMapper.writeValueAsString(value);
-        } catch (JsonProcessingException e) {
-            throw new IllegalStateException("JSON 序列化失败", e);
-        }
     }
 
     /**
@@ -536,16 +512,7 @@ public class ChatService {
         if (summary != null && !summary.isBlank()) {
             messages.add(new SystemMessage(PromptTemplates.conversationSummary(summary)));
         }
-        for (ChatMessage msg : recent) {
-            if (msg.getContent() == null || msg.getContent().isBlank()) {
-                continue;
-            }
-            if ("user".equals(msg.getRole())) {
-                messages.add(new UserMessage(msg.getContent()));
-            } else if ("assistant".equals(msg.getRole())) {
-                messages.add(new AssistantMessage(msg.getContent()));
-            }
-        }
+        messages.addAll(ChatSessionSupport.toSpringAiMessages(recent));
         return messages;
     }
 
@@ -645,7 +612,7 @@ public class ChatService {
      * @return 消息列表，按创建时间升序排列
      */
     public List<ChatMessage> getSessionMessages(Long sessionId, Long userId) {
-        requireOwnedSession(sessionId, userId);
+        ChatSessionSupport.requireOwnedSession(sessionMapper, sessionId, userId);
         return messageMapper.selectList(
                 new QueryWrapper<ChatMessage>()
                         .eq("session_id", sessionId)
@@ -661,23 +628,9 @@ public class ChatService {
      */
     @Transactional
     public void deleteSession(Long sessionId, Long userId) {
-        requireOwnedSession(sessionId, userId);
+        ChatSessionSupport.requireOwnedSession(sessionMapper, sessionId, userId);
         messageMapper.delete(new QueryWrapper<ChatMessage>().eq("session_id", sessionId));
         sessionMapper.deleteById(sessionId);
-    }
-
-    /**
-     * 校验会话存在且属于当前用户，防止水平越权访问他人会话
-     */
-    private ChatSession requireOwnedSession(Long sessionId, Long userId) {
-        ChatSession session = sessionMapper.selectById(sessionId);
-        if (session == null) {
-            throw BusinessException.notFound("会话不存在");
-        }
-        if (!session.getUserId().equals(userId)) {
-            throw BusinessException.forbidden("无权访问该会话");
-        }
-        return session;
     }
 
     /**
@@ -688,7 +641,7 @@ public class ChatService {
      * @param title     新的会话标题
      */
     public void renameSession(Long sessionId, Long userId, String title) {
-        ChatSession session = requireOwnedSession(sessionId, userId);
+        ChatSession session = ChatSessionSupport.requireOwnedSession(sessionMapper, sessionId, userId);
         String trimmed = title == null ? "" : title.trim();
         if (trimmed.isEmpty()) {
             throw BusinessException.badRequest("会话标题不能为空");

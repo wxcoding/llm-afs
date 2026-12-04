@@ -1,6 +1,7 @@
 package com.afs.module.scamcase.service;
 
 import com.afs.exception.BusinessException;
+import com.afs.enums.ContentStatus;
 import com.afs.enums.VectorStatus;
 import com.afs.module.rag.ingestion.RagIngestionDispatcher;
 import com.afs.module.rag.ingestion.RagIngestionService;
@@ -8,6 +9,7 @@ import com.afs.module.scamcase.entity.CaseAudit;
 import com.afs.module.scamcase.entity.ScamCase;
 import com.afs.module.scamcase.mapper.CaseAuditMapper;
 import com.afs.module.scamcase.mapper.ScamCaseMapper;
+import com.afs.util.AuditSupport;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -84,7 +86,7 @@ public class ScamCaseService {
      * @return 入库后的案例（含生成的 ID）
      */
     public ScamCase addCase(ScamCase scamCase) {
-        scamCase.setStatus("ACTIVE");
+        scamCase.setStatus(ContentStatus.ACTIVE.getCode());
         scamCase.setCreateTime(LocalDateTime.now());
         scamCaseMapper.insert(scamCase);
         
@@ -206,7 +208,7 @@ public class ScamCaseService {
     public int syncMissingToVectorStore() {
         Set<Long> indexedIds = ragIngestionService.listIndexedSourceIds("scamcase");
         List<ScamCase> allCases = scamCaseMapper.selectList(
-                new QueryWrapper<ScamCase>().eq("status", "ACTIVE"));
+                new QueryWrapper<ScamCase>().eq("status", ContentStatus.ACTIVE.getCode()));
         int dispatched = 0;
         for (ScamCase c : allCases) {
             boolean failed = VectorStatus.FAILED.getCode().equals(c.getVectorStatus());
@@ -275,7 +277,7 @@ public class ScamCaseService {
             scamCase.setType(type);
             scamCase.setContent(content);
             scamCase.setTips(tips);
-            scamCase.setStatus("PENDING_REVIEW");
+            scamCase.setStatus(ContentStatus.PENDING_REVIEW.getCode());
             scamCase.setCreateTime(LocalDateTime.now());
             scamCaseMapper.insert(scamCase);
             caseId = scamCase.getId();
@@ -316,13 +318,7 @@ public class ScamCaseService {
      */
     @Transactional
     public CaseAudit approveAudit(Long auditId, Long auditUserId, String comment) {
-        CaseAudit audit = caseAuditMapper.selectById(auditId);
-        if (audit == null) {
-            throw BusinessException.notFound("审核记录不存在");
-        }
-        if (!"pending".equals(audit.getAuditStatus())) {
-            throw BusinessException.badRequest("审核记录已处理");
-        }
+        CaseAudit audit = AuditSupport.requirePendingAudit(caseAuditMapper, auditId, CaseAudit::getAuditStatus);
 
         // 前置校验关联案例存在，防止孤儿审核记录被假"审批成功"
         if (audit.getCaseId() == null || scamCaseMapper.selectById(audit.getCaseId()) == null) {
@@ -330,10 +326,9 @@ public class ScamCaseService {
         }
 
         // 更新审核记录
-        audit.setAuditStatus("approved");
-        audit.setAuditUserId(auditUserId);
-        audit.setAuditComment(comment);
-        audit.setAuditTime(LocalDateTime.now());
+        AuditSupport.fillDecision(audit, auditUserId, comment, "approved",
+                CaseAudit::setAuditStatus, CaseAudit::setAuditUserId,
+                CaseAudit::setAuditComment, CaseAudit::setAuditTime);
         caseAuditMapper.updateById(audit);
 
         if (audit.getCaseId() != null) {
@@ -344,7 +339,7 @@ public class ScamCaseService {
             scamCase.setType(audit.getType());
             scamCase.setContent(audit.getContent());
             scamCase.setTips(audit.getTips());
-            scamCase.setStatus("ACTIVE");
+            scamCase.setStatus(ContentStatus.ACTIVE.getCode());
             scamCaseMapper.updateById(scamCase);
 
             // 事务提交后再派发入库任务
@@ -363,13 +358,7 @@ public class ScamCaseService {
      */
     @Transactional
     public CaseAudit rejectAudit(Long auditId, Long auditUserId, String comment) {
-        CaseAudit audit = caseAuditMapper.selectById(auditId);
-        if (audit == null) {
-            throw BusinessException.notFound("审核记录不存在");
-        }
-        if (!"pending".equals(audit.getAuditStatus())) {
-            throw BusinessException.badRequest("审核记录已处理");
-        }
+        CaseAudit audit = AuditSupport.requirePendingAudit(caseAuditMapper, auditId, CaseAudit::getAuditStatus);
 
         // 前置校验关联案例存在，防止孤儿审核记录被假"审批拒绝"
         if (audit.getCaseId() == null || scamCaseMapper.selectById(audit.getCaseId()) == null) {
@@ -377,17 +366,16 @@ public class ScamCaseService {
         }
 
         // 更新审核记录
-        audit.setAuditStatus("rejected");
-        audit.setAuditUserId(auditUserId);
-        audit.setAuditComment(comment);
-        audit.setAuditTime(LocalDateTime.now());
+        AuditSupport.fillDecision(audit, auditUserId, comment, "rejected",
+                CaseAudit::setAuditStatus, CaseAudit::setAuditUserId,
+                CaseAudit::setAuditComment, CaseAudit::setAuditTime);
         caseAuditMapper.updateById(audit);
 
         // 仅当关联案例当前为 PENDING_REVIEW 时才改动，避免下架已发布内容
         if (audit.getCaseId() != null) {
             ScamCase scamCase = scamCaseMapper.selectById(audit.getCaseId());
-            if (scamCase != null && "PENDING_REVIEW".equals(scamCase.getStatus())) {
-                scamCase.setStatus("REJECTED");
+            if (scamCase != null && ContentStatus.PENDING_REVIEW.getCode().equals(scamCase.getStatus())) {
+                scamCase.setStatus(ContentStatus.REJECTED.getCode());
                 scamCase.setVectorStatus(VectorStatus.PENDING.getCode());
                 scamCaseMapper.updateById(scamCase);
                 ragIngestionService.deleteScamCaseDocument(audit.getCaseId());
