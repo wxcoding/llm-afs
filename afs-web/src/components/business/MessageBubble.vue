@@ -100,7 +100,7 @@ import {
   DocumentCopy,
   Refresh
 } from '@element-plus/icons-vue'
-import MarkdownIt from 'markdown-it'
+import md from '@/utils/markdown'
 import ShieldIcon from '@/components/common/ShieldIcon.vue'
 import { useUserStore } from '@/stores/user'
 
@@ -128,48 +128,7 @@ const userStore = useUserStore()
 const userAvatar = computed(() => userStore.user?.avatar || '/avatars/default.jpg')
 const userInitial = computed(() => (userStore.displayName || 'U').slice(0, 1).toUpperCase())
 
-// 关闭 html 保留原始 HTML 的解析，从源头规避 XSS；链接统一新窗口打开
-const md = new MarkdownIt({ html: false, linkify: true, breaks: true })
-const defaultLinkOpen = md.renderer.rules.link_open
-md.renderer.rules.link_open = (tokens, idx, options, env, self) => {
-  tokens[idx].attrSet('target', '_blank')
-  tokens[idx].attrSet('rel', 'noopener noreferrer')
-  return defaultLinkOpen
-    ? defaultLinkOpen(tokens, idx, options, env, self)
-    : self.renderToken(tokens, idx, options)
-}
-
-/**
- * 根据 blockquote 内部文本关键词自动着色：
- * - 警告类（含 ⚠️、警告、96110、立即、危险）→ 红色警告卡
- * - 提示类（含 💡、提示、建议、方法、技巧）→ 绿色提示卡
- * - 其他 → 默认蓝色提示卡
- */
-const blockquoteClassify = (text) => {
-  if (/⚠️|警告|96110|立即|危险|禁止|不要|切勿/.test(text)) return 'blockquote-warn'
-  if (/💡|提示|建议|方法|技巧|如何/.test(text)) return 'blockquote-tip'
-  return 'blockquote-info'
-}
-
-// 在 markdown-it core 阶段给 blockquote token 注入语义 class，
-// 内部遍历 token 是 md parser 的本职工作，不属于 Vue computed 的副作用范畴。
-md.core.ruler.after('inline', 'blockquote-classify', (state) => {
-  const tokens = state.tokens
-  for (let i = 0; i < tokens.length; i++) {
-    if (tokens[i].type !== 'blockquote_open') continue
-    let inner = ''
-    let depth = 1
-    let j = i + 1
-    while (j < tokens.length && depth > 0) {
-      const tj = tokens[j]
-      if (tj.type === 'blockquote_open') depth++
-      else if (tj.type === 'blockquote_close') depth--
-      else if (tj.content) inner += tj.content
-      j++
-    }
-    tokens[i].attrSet('class', blockquoteClassify(inner))
-  }
-})
+// md 实例和 blockquote 着色插件已抽为模块级单例 utils/markdown.js
 
 // 正文引用角标：把回答里的 [1] 这类标记渲染成可点击上标，与右侧来源卡片联动。
 // 仅当序号落在来源数量范围内才转换，避免普通方括号数字被误判；标签本身不参与匹配。

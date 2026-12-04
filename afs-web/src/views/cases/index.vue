@@ -217,7 +217,7 @@
 </template>
 
 <script setup>
-import { ref, computed, watch, onMounted } from 'vue'
+import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus, Phone, Connection, ChatDotRound, TrendCharts, WarningFilled, Clock, Edit, Delete } from '@element-plus/icons-vue'
@@ -335,6 +335,10 @@ const isEdit = ref(false)
 const submitting = ref(false)
 const currentCase = ref(null)
 const vectorStats = ref({ pending: 0, processing: 0, success: 0, failed: 0 })
+
+// 向量化轮询定时器（组件级变量，onBeforeUnmount 清理）
+let pollTimerInterval = null
+let pollTimerFallback = null
 
 const statItems = [
   { key: 'pending', label: '待向量化', tagType: 'info' },
@@ -579,15 +583,34 @@ onMounted(async () => {
   openCaseFromQuery()
   loadVectorStats()
   // 向量化状态轮询：有待处理任务时每 3 秒刷新，全部完成后停止
-  let pollTimer = setInterval(async () => {
+  pollTimerInterval = setInterval(async () => {
     await loadVectorStats()
     const s = vectorStats.value
     if (s.pending === 0 && s.processing === 0) {
-      clearInterval(pollTimer)
+      clearInterval(pollTimerInterval)
+      pollTimerInterval = null
     }
   }, 3000)
   // 1 分钟兜底清除
-  setTimeout(() => clearInterval(pollTimer), 60000)
+  pollTimerFallback = setTimeout(() => {
+    if (pollTimerInterval) {
+      clearInterval(pollTimerInterval)
+      pollTimerInterval = null
+    }
+    pollTimerFallback = null
+  }, 60000)
+})
+
+// 离开案例页时清理轮询，防止定时器叠加存活
+onBeforeUnmount(() => {
+  if (pollTimerInterval) {
+    clearInterval(pollTimerInterval)
+    pollTimerInterval = null
+  }
+  if (pollTimerFallback) {
+    clearTimeout(pollTimerFallback)
+    pollTimerFallback = null
+  }
 })
 </script>
 

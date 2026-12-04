@@ -142,7 +142,6 @@ const users = ref([])
 const searchText = ref('')
 const currentPage = ref(1)
 const pageSize = ref(10)
-const total = ref(0)
 const dialogVisible = ref(false)
 const dialogTitle = ref('添加用户')
 const isEdit = ref(false)
@@ -176,10 +175,24 @@ const rules = {
   ]
 }
 
+// 展示层过滤：不破坏 users 全量源数组，避免连续搜索时结果单调缩小
+const displayUsers = computed(() => {
+  const keyword = searchText.value.trim().toLowerCase()
+  if (!keyword) return users.value
+  return users.value.filter(user =>
+    user.username.toLowerCase().includes(keyword) ||
+    (user.nickname && user.nickname.toLowerCase().includes(keyword)) ||
+    (user.phone && user.phone.includes(keyword)) ||
+    (user.email && user.email.toLowerCase().includes(keyword))
+  )
+})
+
+const total = computed(() => displayUsers.value.length)
+
 const filteredUsers = computed(() => {
   const start = (currentPage.value - 1) * pageSize.value
   const end = start + pageSize.value
-  return users.value.slice(start, end)
+  return displayUsers.value.slice(start, end)
 })
 
 const loadUsers = async () => {
@@ -191,7 +204,6 @@ const loadUsers = async () => {
     const res = await getAllUsers()
     if (res.success) {
       users.value = res.data || []
-      total.value = users.value.length
     }
   } catch (error) {
     // 拦截器已统一提示错误
@@ -201,18 +213,8 @@ const loadUsers = async () => {
 }
 
 const searchUsers = () => {
-  if (!searchText.value.trim()) {
-    loadUsers()
-    return
-  }
-  const keyword = searchText.value.toLowerCase()
-  users.value = users.value.filter(user =>
-    user.username.toLowerCase().includes(keyword) ||
-    (user.nickname && user.nickname.toLowerCase().includes(keyword)) ||
-    (user.phone && user.phone.includes(keyword)) ||
-    (user.email && user.email.toLowerCase().includes(keyword))
-  )
-  total.value = users.value.length
+  // 过滤由 displayUsers computed 自动处理，这里只重置分页到第一页
+  currentPage.value = 1
 }
 
 const showCreateDialog = () => {

@@ -74,6 +74,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Search, Phone, Lock, Expand, Plus } from '@element-plus/icons-vue'
 import { getChatSessions, getSessionMessages, deleteSession as deleteSessionApi, renameSession as renameSessionApi } from '@/api/chat'
+import { handleAuthExpired } from '@/utils/request'
 import SessionList from '@/components/business/SessionList.vue'
 import MessageBubble from '@/components/business/MessageBubble.vue'
 import ChatInput from '@/components/business/ChatInput.vue'
@@ -159,18 +160,33 @@ const loadHistory = async (id) => {
   try {
     const res = await getSessionMessages(id)
     if (!res.success) return
-    messages.value = (res.data || []).map(m => ({
-      ...m,
-      sources: m.sources ? (typeof m.sources === 'string' ? JSON.parse(m.sources) : m.sources) : [],
-      // 历史消息没有来源记录时，按"未引用知识库"展示
-      noEvidence: m.role === 'assistant' && !m.sources,
-      degraded: m.degraded === true,
-      showSources: false,
-      // 历史消息不落库工具过程，只恢复最终回答
-      steps: [],
-      risk: null,
-      agentMode: mode.value === 'agent'
-    }))
+    messages.value = (res.data || []).map(m => {
+      // 单条 sources JSON 解析容错：一条脏数据不拖垮整段历史
+      let sources = []
+      if (m.sources) {
+        if (typeof m.sources === 'string') {
+          try {
+            sources = JSON.parse(m.sources)
+          } catch {
+            sources = []
+          }
+        } else {
+          sources = m.sources
+        }
+      }
+      return {
+        ...m,
+        sources,
+        // 历史消息没有来源记录时，按"未引用知识库"展示
+        noEvidence: m.role === 'assistant' && !m.sources,
+        degraded: m.degraded === true,
+        showSources: false,
+        // 历史消息不落库工具过程，只恢复最终回答
+        steps: [],
+        risk: null,
+        agentMode: mode.value === 'agent'
+      }
+    })
     scrollToBottom()
   } catch (e) {
     // 静默失败：历史消息加载异常时保持当前内容
@@ -324,9 +340,16 @@ const sendMessage = async (content) => {
     })
 
     if (response.status === 401) {
-      userStore.clearUser()
-      ElMessage.warning('登录已过期，请重新登录')
-      router.push('/login')
+      // 尝试读取后端返回的提示消息（SSE 流的 body 可能有 JSON message 字段）
+      let serverMessage = ''
+      try {
+        const text = await response.clone().text()
+        const parsed = JSON.parse(text)
+        serverMessage = parsed.message || ''
+      } catch {
+        // body 不是 JSON 或读取失败，留给 handleAuthExpired 用默认值
+      }
+      handleAuthExpired(serverMessage)
       return
     }
     if (!response.ok) {

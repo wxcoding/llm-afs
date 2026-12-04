@@ -8,6 +8,18 @@ const service = axios.create({
   timeout: 30000
 })
 
+/**
+ * 共享的鉴权过期处理：request.js 拦截器和 chat fetch 流共用。
+ * 统一清除本地状态、提示后端消息、跳转登录页。
+ * @param {string} serverMessage 后端返回的具体提示（如"登录已过期"）
+ */
+export const handleAuthExpired = (serverMessage) => {
+  const userStore = useUserStore()
+  userStore.clearUser()
+  ElMessage.warning(serverMessage || '登录已过期，请重新登录')
+  router.push('/login')
+}
+
 service.interceptors.request.use(
   config => {
     const userStore = useUserStore()
@@ -43,11 +55,8 @@ service.interceptors.response.use(
         ElMessage.error(serverMessage || '用户名或密码错误')
         return Promise.reject(error)
       }
-      // 其他接口 401：登录过期/未登录，清除本地状态并跳转登录页
-      const userStore = useUserStore()
-      userStore.clearUser()
-      ElMessage.warning(serverMessage || '登录已过期，请重新登录')
-      router.push('/login')
+      // 其他接口 401：登录过期/未登录，调用共享处理
+      handleAuthExpired(serverMessage)
       return Promise.reject(error)
     }
     const message = error.response?.data?.message || error.message || '请求失败'
