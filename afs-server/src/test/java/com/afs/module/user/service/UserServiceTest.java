@@ -132,36 +132,20 @@ class UserServiceTest {
                 .hasMessageContaining("用户名或密码错误");
     }
 
-    /** 登录成功：历史明文密码校验通过后自动升级为 BCrypt 并写库 */
+    /** 登录失败：存储密码非 BCrypt 格式（明文/脏数据）时一律 401，不触发写库 */
     @Test
-    void login_upgradesLegacyPlaintextPasswordToBcrypt() {
-        User user = new User();
-        user.setId(7L);
-        user.setUsername("carol");
-        user.setPassword("plain123"); // 存量明文密码
-        when(userMapper.selectOne(any())).thenReturn(user);
-
-        User result = userService.login("carol", "plain123");
-
-        assertThat(result).isSameAs(user);
-        // 密码已升级为 BCrypt 且 updateTime 被刷新
-        assertThat(user.getPassword()).startsWith("$2");
-        assertThat(passwordEncoder.matches("plain123", user.getPassword())).isTrue();
-        assertThat(user.getUpdateTime()).isNotNull();
-        verify(userMapper).updateById(user);
-    }
-
-    /** 登录失败：历史明文密码不匹配时抛出 401 且不触发升级 */
-    @Test
-    void login_throwsUnauthorizedWhenPlaintextMismatch() {
+    void login_rejectsWhenStoredPasswordIsNotBcrypt() {
         User user = new User();
         user.setUsername("carol");
-        user.setPassword("plain123");
+        user.setPassword("plain123"); // 非 $2 前缀的脏数据（明文密码）
         when(userMapper.selectOne(any())).thenReturn(user);
 
-        assertThatThrownBy(() -> userService.login("carol", "other-pass"))
+        // 即便输入与明文完全相同，也应被 BCryptPasswordEncoder 拒绝
+        assertThatThrownBy(() -> userService.login("carol", "plain123"))
                 .isInstanceOf(BusinessException.class)
-                .hasMessageContaining("用户名或密码错误");
+                .hasMessageContaining("用户名或密码错误")
+                .satisfies(e -> assertThat(((BusinessException) e).getStatus())
+                        .isEqualTo(HttpStatus.UNAUTHORIZED));
         verify(userMapper, never()).updateById(any(User.class));
     }
 

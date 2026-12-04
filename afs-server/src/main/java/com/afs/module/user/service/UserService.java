@@ -20,7 +20,7 @@ import java.util.List;
  * 用户服务类
  *
  * 负责用户注册、登录、个人信息管理、管理员用户管理等功能。
- * 密码统一使用 BCrypt 加密存储；历史明文密码在登录成功时自动升级。
+ * 密码统一使用 BCrypt 加密存储；登录校验仅接受 $2 前缀的 BCrypt 哈希。
  *
  * @author guanwx
  */
@@ -73,7 +73,7 @@ public class UserService {
     /**
      * 用户登录
      *
-     * 历史明文密码登录成功后自动升级为 BCrypt 加密存储。
+     * 校验通过 BCrypt 完成，存储密码非 $2 前缀一律视为密码错误。
      * 连续失败达到阈值会被临时锁定（见 {@link LoginRateLimiter}），成功登录清零计数。
      *
      * @param username 用户名
@@ -103,21 +103,8 @@ public class UserService {
             throw BusinessException.unauthorized("用户名或密码错误");
         }
 
-        String stored = user.getPassword();
-        if (stored != null && stored.startsWith("$2")) {
-            // BCrypt 校验
-            if (!passwordEncoder.matches(password, stored)) {
-                throw BusinessException.unauthorized("用户名或密码错误");
-            }
-        } else {
-            // 兼容存量明文密码，校验通过后升级为 BCrypt
-            if (!password.equals(stored)) {
-                throw BusinessException.unauthorized("用户名或密码错误");
-            }
-            user.setPassword(passwordEncoder.encode(password));
-            user.setUpdateTime(LocalDateTime.now());
-            userMapper.updateById(user);
-            log.info("用户 {} 的明文密码已升级为 BCrypt 加密存储", username);
+        if (!passwordEncoder.matches(password, user.getPassword())) {
+            throw BusinessException.unauthorized("用户名或密码错误");
         }
         return user;
     }
