@@ -75,6 +75,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { Search, Phone, Lock, Expand, Plus } from '@element-plus/icons-vue'
 import { getChatSessions, getSessionMessages, deleteSession as deleteSessionApi, renameSession as renameSessionApi } from '@/api/chat'
 import { handleAuthExpired } from '@/utils/request'
+import { parseSseLine, SseLineReader } from '@/utils/sse'
 import SessionList from '@/components/business/SessionList.vue'
 import MessageBubble from '@/components/business/MessageBubble.vue'
 import ChatInput from '@/components/business/ChatInput.vue'
@@ -356,91 +357,85 @@ const sendMessage = async (content) => {
       throw new Error('请求失败')
     }
 
-    const reader = response.body.getReader()
+    const streamReader = response.body.getReader()
     const decoder = new TextDecoder()
+    const lineReader = new SseLineReader()
     let sessionIdReceived = null
-    let buffer = ''
 
     const handleLine = (line) => {
-      // 兼容 "data: {...}"（手写）与 "data:{...}"（Spring SSE 输出，无空格）两种格式
-      if (!line.startsWith('data:')) return
-      const data = line.substring(5).trimStart()
-      if (data === '[DONE]') return
-      try {
-        const json = JSON.parse(data)
-        if (json.sessionId) {
-          sessionIdReceived = json.sessionId
+      // 解析逻辑已纯函数化到 @/utils/sse，保证单测可覆盖
+      const result = parseSseLine(line)
+      if (!result || result.type === 'done') return
+      const json = result.payload
+
+      if (json.sessionId) {
+        sessionIdReceived = json.sessionId
+      }
+      if (json.sources) {
+        messages.value[assistantIndex].sources = json.sources
+      }
+      // 后端完成来源门控后下发：无可引用来源时前端展示"未引用知识库"提示
+      if (json.noEvidence !== undefined) {
+        messages.value[assistantIndex].noEvidence = json.noEvidence
+      }
+      // 降级回复：本条不是模型生成。若仍有达标来源，后端会紧随其后下发 sources，
+      // 前端据此展示"知识库原文摘录"，因此此处不清空来源
+      if (json.degraded) {
+        messages.value[assistantIndex].degraded = true
+      }
+      // 深度研判过程事件：工具开始/结束与风险等级
+      if (json.type === 'tool_start') {
+        const target = messages.value[assistantIndex]
+        target.steps = [...(target.steps || []), {
+          name: json.tool,
+          args: json.args,
+          status: 'running',
+          summary: ''
+        }]
+      }
+      if (json.type === 'tool_result') {
+        const target = messages.value[assistantIndex]
+        const step = [...(target.steps || [])].reverse()
+          .find(s => s.name === json.tool && s.status === 'running')
+        if (step) {
+          step.status = 'done'
+          step.summary = json.summary
+          step.ok = json.ok
         }
-        if (json.sources) {
-          messages.value[assistantIndex].sources = json.sources
+      }
+      if (json.type === 'risk') {
+        messages.value[assistantIndex].risk = {
+          level: json.level,
+          score: json.score,
+          signals: json.signals || []
         }
-        // 后端完成来源门控后下发：无可引用来源时前端展示"未引用知识库"提示
-        if (json.noEvidence !== undefined) {
-          messages.value[assistantIndex].noEvidence = json.noEvidence
-        }
-        // 降级回复：本条不是模型生成。若仍有达标来源，后端会紧随其后下发 sources，
-        // 前端据此展示"知识库原文摘录"，因此此处不清空来源
-        if (json.degraded) {
-          messages.value[assistantIndex].degraded = true
-        }
-        // 深度研判过程事件：工具开始/结束与风险等级
-        if (json.type === 'tool_start') {
-          const target = messages.value[assistantIndex]
-          target.steps = [...(target.steps || []), {
-            name: json.tool,
-            args: json.args,
-            status: 'running',
-            summary: ''
-          }]
-        }
-        if (json.type === 'tool_result') {
-          const target = messages.value[assistantIndex]
-          const step = [...(target.steps || [])].reverse()
-            .find(s => s.name === json.tool && s.status === 'running')
-          if (step) {
-            step.status = 'done'
-            step.summary = json.summary
-            step.ok = json.ok
+      }
+      if (json.content) {
+        messages.value[assistantIndex].content += json.content
+        const container = messagesContainer.value
+        if (container) {
+          const isAtBottom = container.scrollTop + container.clientHeight >= container.scrollHeight - 20
+          if (isAtBottom) {
+            scrollToBottom()
           }
         }
-        if (json.type === 'risk') {
-          messages.value[assistantIndex].risk = {
-            level: json.level,
-            score: json.score,
-            signals: json.signals || []
-          }
-        }
-        if (json.content) {
-          messages.value[assistantIndex].content += json.content
-          const container = messagesContainer.value
-          if (container) {
-            const isAtBottom = container.scrollTop + container.clientHeight >= container.scrollHeight - 20
-            if (isAtBottom) {
-              scrollToBottom()
-            }
-          }
-        }
-      } catch (e) {
-        console.error('解析流式数据失败:', e)
       }
     }
 
     while (true) {
-      const { done, value } = await reader.read()
+      const { done, value } = await streamReader.read()
       if (done) break
 
-      buffer += decoder.decode(value, { stream: true })
-      const lines = buffer.split('\n')
-      // 最后一段可能被网络分片截断，留到下一个分片拼接
-      buffer = lines.pop()
-
-      for (const line of lines) {
+      const chunk = decoder.decode(value, { stream: true })
+      for (const line of lineReader.feed(chunk)) {
         handleLine(line)
       }
     }
 
-    if (buffer) {
-      handleLine(buffer)
+    // 流结束后可能残留最后一段（无 \n 结尾）
+    const tail = lineReader.flush()
+    if (tail) {
+      handleLine(tail)
     }
 
     if (sessionIdReceived) {

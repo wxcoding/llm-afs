@@ -232,6 +232,7 @@ import SemanticResultList from '@/components/business/SemanticResultList.vue'
 import ContentSkeleton from '@/components/common/ContentSkeleton.vue'
 import { getVectorStatusPresentation, getVectorDotColor } from '@/utils/vectorStatus'
 import { getScamTypeColor } from '@/utils/scamTypes'
+import { escapeHtml, highlightWith } from '@/utils/caseHighlight'
 
 // 管理员可直接发布；普通用户新增走审核
 const userStore = useUserStore()
@@ -302,18 +303,9 @@ const RISK_PATTERN = new RegExp(
   'g'
 )
 
-const escapeHtml = text =>
-  String(text || '').replace(/[&<>"']/g, c => ({
-    '&': '&amp;',
-    '<': '&lt;',
-    '>': '&gt;',
-    '"': '&quot;',
-    "'": '&#39;'
-  }[c]))
-
 // 先转义再高亮，避免案例正文中的 HTML 被当作标签渲染
-const highlightRisk = text =>
-  escapeHtml(text).replace(RISK_PATTERN, match => `<mark class="risk-mark">${match}</mark>`)
+// escapeHtml 已抽到 @/utils/caseHighlight，保证单测可覆盖 XSS 护栏
+const highlightRisk = text => highlightWith(text, RISK_PATTERN)
 
 const detailContentHtml = computed(() => highlightRisk(currentCase.value?.content))
 
