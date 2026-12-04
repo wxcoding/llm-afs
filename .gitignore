@@ -82,3 +82,8 @@ coverage/
 # pnpm-lock.yaml
 pnpm-lock.yaml
 !/afs-web/pnpm-lock.yaml
+
+# AI 工作流资产（本地使用，暂不提交）
+AGENTS.md
+CLAUDE.md
+.trae/
