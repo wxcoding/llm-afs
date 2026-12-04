@@ -5,7 +5,13 @@
 
     <!-- 主布局：左侧侧栏（含 logo） + 右侧（header + main） -->
     <el-container v-else class="app-container">
-      <el-aside class="sidebar" :width="isCollapse ? '64px' : '200px'">
+      <!-- 移动端抽屉遮罩 -->
+      <div v-if="isMobile && mobileOpen" class="sidebar-mask" @click="closeMobileSidebar"></div>
+      <el-aside
+        class="sidebar"
+        :class="{ 'mobile-open': mobileOpen }"
+        :width="isCollapse ? '64px' : '200px'"
+      >
         <div class="sidebar-logo" @click="$router.push('/')">
           <ShieldIcon :size="26" class="logo-icon" />
           <span v-show="!isCollapse" class="logo-text">智能反诈系统</span>
@@ -67,7 +73,10 @@
       <el-container class="right-container">
         <el-header v-if="!isImmersiveRoute" class="header">
           <div class="header-left">
-            <el-icon class="collapse-btn" @click="toggleCollapse">
+            <el-icon v-if="isMobile" class="collapse-btn" @click="toggleMobileSidebar">
+              <Expand />
+            </el-icon>
+            <el-icon v-else class="collapse-btn" @click="toggleCollapse">
               <Expand v-if="isCollapse" />
               <Fold v-else />
             </el-icon>
@@ -114,7 +123,7 @@
 </template>
 
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, ref, watch, onMounted, onUnmounted } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { storeToRefs } from 'pinia'
 import {
@@ -146,6 +155,32 @@ const toggleCollapse = () => {
   isCollapse.value = !isCollapse.value
 }
 
+// 移动端：侧栏改为抽屉，遮罩点击 / 菜单跳转后自动收起
+const isMobile = ref(false)
+const mobileOpen = ref(false)
+let mediaQuery = null
+const syncMobile = (event) => {
+  isMobile.value = event.matches
+  if (!event.matches) mobileOpen.value = false
+}
+const toggleMobileSidebar = () => {
+  if (!mobileOpen.value) isCollapse.value = false
+  mobileOpen.value = !mobileOpen.value
+}
+const closeMobileSidebar = () => {
+  mobileOpen.value = false
+}
+
+onMounted(() => {
+  mediaQuery = window.matchMedia('(max-width: 767px)')
+  isMobile.value = mediaQuery.matches
+  mediaQuery.addEventListener?.('change', syncMobile)
+})
+
+onUnmounted(() => {
+  mediaQuery?.removeEventListener?.('change', syncMobile)
+})
+
 const activeIndex = computed(() => route.path)
 const isBlankRoute = computed(() => route.meta?.blank === true)
 // 沉浸式路由（如智能问答）：隐藏 header、主区无 padding，页面占满视口
@@ -154,7 +189,14 @@ const currentTitle = computed(() => route.meta?.title || '')
 
 const handleMenuSelect = (index) => {
   router.push(index)
+  closeMobileSidebar()
 }
+
+// 路由变化时收起移动端抽屉，避免停留在遮罩态
+watch(
+  () => route.path,
+  () => closeMobileSidebar()
+)
 
 const handleCommand = (command) => {
   if (command === 'profile') {
@@ -427,5 +469,43 @@ const logout = async () => {
   padding: 0;
   overflow: hidden;
   background: #ffffff;
+}
+
+/* ========== 移动端抽屉 ========== */
+.sidebar-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 1500;
+  background: rgba(0, 0, 0, 0.45);
+}
+
+@media (max-width: 767px) {
+  .sidebar {
+    position: fixed !important;
+    top: 0;
+    left: 0;
+    height: 100vh;
+    width: 220px !important;
+    z-index: 1600;
+    transform: translateX(-100%);
+    transition: transform 0.28s ease;
+  }
+
+  .sidebar.mobile-open {
+    transform: translateX(0);
+    box-shadow: 2px 0 12px rgba(0, 0, 0, 0.28);
+  }
+
+  .header {
+    padding: 0 12px;
+  }
+
+  .main-content {
+    padding: 14px;
+  }
+
+  .username {
+    display: none;
+  }
 }
 </style>

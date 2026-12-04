@@ -60,28 +60,31 @@
       </template>
 
       <template v-else>
-        <div class="knowledge-list">
-          <section v-for="group in groupedKnowledge" :key="group.name" class="know-group">
-            <div class="group-head">
-              <span class="group-name">{{ group.name }}</span>
-              <span class="group-count">{{ group.items.length }}</span>
-            </div>
-            <KnowledgeItem
-              v-for="k in group.items"
-              :key="k.id"
-              :item="k"
-              :expanded="expandedIds.includes(k.id)"
-              :status-text="getStatusText(k.status)"
-              @toggle="toggleExpand(k.id)"
-              @edit="showEditDialog"
-              @delete="handleDelete"
-            />
-          </section>
-        </div>
+        <ContentSkeleton v-if="loading && knowledgeList.length === 0" variant="list" :count="5" />
+        <template v-else>
+          <div class="knowledge-list">
+            <section v-for="group in groupedKnowledge" :key="group.name" class="know-group">
+              <div class="group-head">
+                <span class="group-name">{{ group.name }}</span>
+                <span class="group-count">{{ group.items.length }}</span>
+              </div>
+              <KnowledgeItem
+                v-for="k in group.items"
+                :key="k.id"
+                :item="k"
+                :expanded="expandedIds.includes(k.id)"
+                :status-text="getStatusText(k.status)"
+                @toggle="toggleExpand(k.id)"
+                @edit="showEditDialog"
+                @delete="handleDelete"
+              />
+            </section>
+          </div>
 
-        <el-empty v-if="knowledgeList.length === 0" description="暂无知识内容">
-          <el-button v-if="isAdmin" type="primary" :icon="Upload" @click="showUploadDialog">上传文档</el-button>
-        </el-empty>
+          <el-empty v-if="knowledgeList.length === 0" description="暂无知识内容">
+            <el-button v-if="isAdmin" type="primary" :icon="Upload" @click="showUploadDialog">上传文档</el-button>
+          </el-empty>
+        </template>
       </template>
     </el-card>
 
@@ -135,8 +138,10 @@ import KnowledgeItem from '@/components/business/KnowledgeItem.vue'
 import KnowledgeFormDialog from '@/components/business/KnowledgeFormDialog.vue'
 import KnowledgeUploadDialog from '@/components/business/KnowledgeUploadDialog.vue'
 import SemanticResultList from '@/components/business/SemanticResultList.vue'
+import ContentSkeleton from '@/components/common/ContentSkeleton.vue'
 
 const knowledgeList = ref([])
+const loading = ref(false)
 const expandedIds = ref([])
 const selectedCategory = ref('')
 const searchKeyword = ref('')
@@ -200,18 +205,23 @@ const initDicts = async () => {
 }
 
 const loadKnowledge = async () => {
-  let res
-  if (searchKeyword.value && searchMode.value === 'keyword') {
-    res = await searchKnowledge(searchKeyword.value)
-  } else if (selectedCategory.value) {
-    res = await getKnowledgeByCategory(selectedCategory.value)
-  } else {
-    res = await getAllKnowledge()
-  }
-  if (res.success) {
-    knowledgeList.value = res.data || []
-    scheduleVectorStatusPolling()
-    loadVectorStats()
+  loading.value = true
+  try {
+    let res
+    if (searchKeyword.value && searchMode.value === 'keyword') {
+      res = await searchKnowledge(searchKeyword.value)
+    } else if (selectedCategory.value) {
+      res = await getKnowledgeByCategory(selectedCategory.value)
+    } else {
+      res = await getAllKnowledge()
+    }
+    if (res.success) {
+      knowledgeList.value = res.data || []
+      scheduleVectorStatusPolling()
+      loadVectorStats()
+    }
+  } finally {
+    loading.value = false
   }
 }
 

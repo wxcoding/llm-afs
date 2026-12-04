@@ -9,9 +9,28 @@
         <span class="loading-dots">正在检索知识库并生成回答...</span>
       </div>
       <div v-if="msg.content" class="message-content" :class="{ streaming: loading }">
-        <div class="markdown-body" v-html="renderedContent"></div>
+        <div class="markdown-body" @click="handleContentClick" v-html="renderedContent"></div>
       </div>
       <div v-if="msg.role === 'user' && formattedTime" class="message-time">{{ formattedTime }}</div>
+      <div
+        v-if="msg.role === 'assistant' && msg.content && !loading"
+        class="message-actions"
+      >
+        <el-button link size="small" class="action-btn" @click="copyAnswer">
+          <el-icon :size="13"><DocumentCopy /></el-icon>
+          <span>复制</span>
+        </el-button>
+        <el-button
+          v-if="canRegenerate"
+          link
+          size="small"
+          class="action-btn"
+          @click="$emit('regenerate')"
+        >
+          <el-icon :size="13"><Refresh /></el-icon>
+          <span>重新生成</span>
+        </el-button>
+      </div>
       <div v-if="!loading && msg.sources && msg.sources.length > 0" class="message-sources">
         <div class="sources-header" @click="$emit('toggle-sources')">
           <span class="sources-title">
@@ -61,17 +80,26 @@
 
 <script setup>
 import { computed } from 'vue'
-import { Collection, ArrowUp, ArrowDown, WarningFilled } from '@element-plus/icons-vue'
+import { ElMessage } from 'element-plus'
+import {
+  Collection,
+  ArrowUp,
+  ArrowDown,
+  WarningFilled,
+  DocumentCopy,
+  Refresh
+} from '@element-plus/icons-vue'
 import MarkdownIt from 'markdown-it'
 import ShieldIcon from '@/components/common/ShieldIcon.vue'
 import { useUserStore } from '@/stores/user'
 
 const props = defineProps({
   msg: { type: Object, required: true },
-  loading: { type: Boolean, default: false }
+  loading: { type: Boolean, default: false },
+  canRegenerate: { type: Boolean, default: false }
 })
 
-const emit = defineEmits(['toggle-sources', 'open-source'])
+const emit = defineEmits(['toggle-sources', 'open-source', 'regenerate'])
 
 const userStore = useUserStore()
 // 用户头像优先取个人资料，未设置或加载失败时回退到默认头像 / 昵称首字
@@ -121,7 +149,56 @@ md.core.ruler.after('inline', 'blockquote-classify', (state) => {
   }
 })
 
-const renderedContent = computed(() => md.render(props.msg.content || ''))
+// 正文引用角标：把回答里的 [1] 这类标记渲染成可点击上标，与右侧来源卡片联动。
+// 仅当序号落在来源数量范围内才转换，避免普通方括号数字被误判；标签本身不参与匹配。
+const injectCitationBadges = (html, max) => {
+  if (!max) return html
+  return html.replace(/(<[^>]*>)|\[(\d+)\]/g, (match, tag, num) => {
+    if (tag) return tag
+    const n = Number(num)
+    if (n < 1 || n > max) return match
+    return `<sup class="cite-badge" data-cite="${n}">${n}</sup>`
+  })
+}
+
+const renderedContent = computed(() => {
+  const html = md.render(props.msg.content || '')
+  return injectCitationBadges(html, props.msg.sources?.length || 0)
+})
+
+// 点击正文角标：有来源 id 直接跳详情，否则展开来源列表
+const handleContentClick = (event) => {
+  const badge = event.target.closest?.('.cite-badge')
+  if (!badge) return
+  const index = Number(badge.dataset.cite) - 1
+  const src = props.msg.sources?.[index]
+  if (!src) return
+  if (src.id) emit('open-source', src)
+  else emit('toggle-sources')
+}
+
+// 复制回答原文（markdown 文本），优先使用剪贴板 API，降级到临时 textarea
+const copyAnswer = async () => {
+  const text = props.msg.content || ''
+  if (!text) return
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text)
+    } else {
+      const textarea = document.createElement('textarea')
+      textarea.value = text
+      textarea.style.position = 'fixed'
+      textarea.style.opacity = '0'
+      document.body.appendChild(textarea)
+      textarea.select()
+      document.execCommand('copy')
+      document.body.removeChild(textarea)
+    }
+    ElMessage.success('已复制')
+  } catch (e) {
+    ElMessage.error('复制失败')
+  }
+}
 
 // ---- 来源卡片 ----
 const scoreValue = (score) => (typeof score === 'number' && score >= 0 ? Math.min(score, 1) : null)
@@ -583,5 +660,55 @@ const formattedTime = computed(() => formatTime(props.msg.createTime))
   background: #fdf6ec;
   font-size: 12px;
   color: #e6a23c;
+}
+
+/* ---- 回答操作：复制 / 重新生成 ---- */
+.message-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-top: 4px;
+  margin-left: -6px;
+}
+
+.message-actions .action-btn {
+  font-size: 12px;
+  color: var(--brand-text-sub);
+}
+
+.message-actions .action-btn:hover {
+  color: var(--brand-primary);
+}
+
+.message-actions .action-btn :deep(.el-icon) {
+  margin-right: 3px;
+}
+
+/* ---- 正文引用角标 ---- */
+.markdown-body :deep(.cite-badge) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 15px;
+  height: 15px;
+  margin: 0 1px;
+  padding: 0 3px;
+  font-size: 10px;
+  line-height: 1;
+  font-weight: 600;
+  color: var(--brand-primary);
+  background: var(--el-color-primary-light-9);
+  border: 1px solid var(--el-color-primary-light-7);
+  border-radius: 4px;
+  vertical-align: super;
+  cursor: pointer;
+  user-select: none;
+  transition: all 0.15s;
+}
+
+.markdown-body :deep(.cite-badge:hover) {
+  color: #fff;
+  background: var(--brand-primary);
+  border-color: var(--brand-primary);
 }
 </style>

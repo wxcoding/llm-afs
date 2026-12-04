@@ -1,5 +1,5 @@
 <template>
-  <div v-loading="loading" class="cases-page">
+  <div class="cases-page">
     <PageHeader
       title="案例分析"
       description="收录真实诈骗案例，支持关键词与语义检索"
@@ -107,6 +107,7 @@
           </div>
         </el-card>
       </template>
+      <ContentSkeleton v-if="loading" variant="grid" :count="6" />
       <el-card v-else shadow="never" class="empty-card">
         <el-empty :description="searchKeyword ? '当前类型下未找到匹配的案例' : '暂无案例，点击右上角新增'" :image-size="120" />
       </el-card>
@@ -199,6 +200,7 @@ import { useUserStore } from '@/stores/user'
 import FilterBar from '@/components/common/FilterBar.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
 import SemanticResultList from '@/components/business/SemanticResultList.vue'
+import ContentSkeleton from '@/components/common/ContentSkeleton.vue'
 import { getVectorStatusPresentation } from '@/utils/vectorStatus'
 
 // 管理员可直接发布；普通用户新增走审核

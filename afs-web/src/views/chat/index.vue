@@ -19,8 +19,10 @@
             :key="index"
             :msg="msg"
             :loading="loading && index === messages.length - 1"
+            :can-regenerate="!loading && msg.role === 'assistant' && index === messages.length - 1"
             @toggle-sources="toggleSources(index)"
             @open-source="openSource"
+            @regenerate="regenerate(index)"
           />
         </div>
 
@@ -321,6 +323,26 @@ const stopGeneration = () => {
 
 const sendQuickQuestion = (question) => {
   sendMessage(question)
+}
+
+// 重新生成：定位该回答对应的用户问题，截断其后的消息后重新发送
+const regenerate = (index) => {
+  if (loading.value) return
+  if (!userStore.isLoggedIn) {
+    ElMessage.warning('请先登录')
+    return
+  }
+  let userIndex = -1
+  for (let i = index - 1; i >= 0; i--) {
+    if (messages.value[i].role === 'user') {
+      userIndex = i
+      break
+    }
+  }
+  if (userIndex === -1) return
+  const content = messages.value[userIndex].content
+  messages.value.splice(userIndex)
+  sendMessage(content)
 }
 
 // 来源卡片 → 详情：知识库展开并定位，案例直接打开详情弹窗

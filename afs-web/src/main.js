@@ -1,6 +1,6 @@
 import { createApp } from 'vue'
 import { createPinia } from 'pinia'
-import ElementPlus from 'element-plus'
+// 组件与指令由 unplugin-vue-components 按需自动引入，这里仅保留全量样式
 import 'element-plus/dist/index.css'
 import './styles/brand.css'
 import router from './router'
@@ -11,7 +11,6 @@ import { useUserStore } from './stores/user'
 const app = createApp(App)
 const pinia = createPinia()
 app.use(pinia)
-app.use(ElementPlus)
 app.use(router)
 
 const userStore = useUserStore(pinia)
