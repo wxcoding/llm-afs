@@ -1,3 +1,6 @@
+# Docker build context = ./afs-server（见 ci-cd.yml docker build 段 context），
+# 本文件按该 context 根编写，不再带 afs-server/ 前缀。
+
 # Git
 .git
 .gitignore
@@ -7,13 +10,18 @@
 .vscode/
 *.iml
 
-# Maven
-afs-server/target/
-!afs-server/target/*.jar
+# Maven —— 排除非目标产物（target/*.jar 在 context 内，不能忽略）
+target/classes/
+target/generated-sources/
+target/generated-test-sources/
+target/test-classes/
+target/maven-status/
+target/maven-jar-plugin/
+!target/*.jar
 
 # npm
-afs-web/node_modules/
-afs-web/dist/
+node_modules/
+dist/
 
 # Logs
 *.log
@@ -23,9 +31,8 @@ logs/
 .DS_Store
 Thumbs.db
 
-# Docker
+# Docker 自身
 Dockerfile*
-docker-compose*.yml
 .dockerignore
 
 # Scripts
@@ -40,5 +47,5 @@ scripts/
 .env.*
 !.env.example
 
-# GitHub
+# GitHub Actions 不在子目录 context 内，但保险起见
 .github/

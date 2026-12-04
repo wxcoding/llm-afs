@@ -58,12 +58,6 @@ spring:
       embedding:
         options:
           model: text-embedding-v4
-      # 外部 AI 请求超时，避免慢响应长时间占用请求线程。
-      client:
-        http:
-          connect-timeout: 5000
-          read-timeout: 60000
-          write-timeout: 30000
     vectorstore:
       pgvector:
         index-type: HNSW

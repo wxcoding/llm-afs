@@ -9,6 +9,10 @@ on:
         description: '是否部署到服务器'
         type: boolean
         default: false
+      skip_build:
+        description: '跳过构建与镜像推送（前提：HEAD 镜像已在 ACR）'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -28,7 +32,8 @@ env:
   POSTGRES_USER: postgres
   POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
   POSTGRES_DB: afs
-  AI_DASHSCOPE_MODEL: deepseek-v4.1-flash-1017
+  # 优先使用仓库级 Variable，未配置时与 application.yml / compose 默认值对齐
+  AI_DASHSCOPE_MODEL: ${{ vars.AI_DASHSCOPE_MODEL || 'deepseek-v4.1-flash-1017' }}
 
 jobs:
   # ==================== 构建阶段 ====================
@@ -84,48 +89,20 @@ jobs:
         working-directory: ./afs-web
         run: pnpm build
 
-      # 上传构建产物
-      - name: 上传后端 JAR 包
-        uses: actions/upload-artifact@v4
-        with:
-          name: server-jar
-          path: afs-server/target/*.jar
-          retention-days: 1
-
-      - name: 上传前端静态文件
-        uses: actions/upload-artifact@v4
-        with:
-          name: web-dist
-          path: afs-web/dist
-          retention-days: 1
-
   # ==================== Docker构建与推送 ====================
   docker-build:
     name: 构建并推送Docker镜像到阿里云ACR
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    # 需要阿里云 ACR 凭据，push 与手动触发都会推送镜像
-    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    # 需要阿里云 ACR 凭据；push 或手动触发且未勾选 skip_build 时推送镜像
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.skip_build)
     permissions:
       contents: read
       packages: write
     steps:
       - name: 检出代码
         uses: actions/checkout@v4
-
-      # 下载构建产物
-      - name: 下载后端 JAR 包
-        uses: actions/download-artifact@v4
-        with:
-          name: server-jar
-          path: afs-server/target/
-
-      - name: 下载前端静态文件
-        uses: actions/download-artifact@v4
-        with:
-          name: web-dist
-          path: afs-web/dist/
 
       # Docker配置
       - name: 配置 Docker Buildx
@@ -278,8 +255,9 @@ jobs:
             GRAFANA_PASSWORD=${{ secrets.GRAFANA_PASSWORD }}
             # 专属部署端点（仅存仓库 Secrets，不入仓库；未配置时回退百炼官方兼容接口）
             AI_DASHSCOPE_BASE_URL=${{ secrets.AI_DASHSCOPE_BASE_URL }}
-            # 定时 RAG 评测：默认开启，每天 03:00 刷新增量指标；可用仓库 Variables 关闭
-            EVAL_SCHEDULE_ENABLED=${{ vars.EVAL_SCHEDULE_ENABLED || 'true' }}
+            # 定时 RAG 评测：默认关闭（与 application.yml / compose / .env.example 对齐）；
+            # 确需开启时通过仓库 Variables 覆盖
+            EVAL_SCHEDULE_ENABLED=${{ vars.EVAL_SCHEDULE_ENABLED || 'false' }}
             EOF
             chmod 600 .env
 
@@ -313,20 +291,18 @@ jobs:
 
             echo "部署成功！"
 
-  # ==================== 通知 ====================
+  # ==================== 部署结果检查 ====================
   notify:
-    name: 发送部署通知
+    name: 部署结果检查
     needs: deploy
     runs-on: ubuntu-latest
     timeout-minutes: 10
     if: always() && github.event_name == 'workflow_dispatch' && inputs.deploy
-#    if: always()
     steps:
-      - name: 检查部署状态
+      - name: 输出部署结果
         run: |
           if [ "${{ needs.deploy.result }}" == "success" ]; then
-            echo "部署成功！"
+            echo "::notice::部署成功"
           else
-            echo "部署失败！"
-            exit 1
+            echo "::warning::部署失败（当前无邮件/webhook 通道，请查看 Actions 日志定位）"
           fi

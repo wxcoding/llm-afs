@@ -75,7 +75,7 @@ services:
       AI_DASHSCOPE_API_KEY: ${AI_DASHSCOPE_API_KEY}
       # 默认使用百炼官方兼容接口；专属部署端点只存服务器 .env / 仓库 Secrets，不入仓库
       AI_DASHSCOPE_BASE_URL: ${AI_DASHSCOPE_BASE_URL:-https://dashscope.aliyuncs.com/compatible-mode}
-      AI_DASHSCOPE_MODEL: ${AI_DASHSCOPE_MODEL:-qwen4-max}
+      AI_DASHSCOPE_MODEL: ${AI_DASHSCOPE_MODEL:-deepseek-v4.1-flash-1017}
       # 必填，缺失时启动直接报错，避免回退到仓库中的默认弱密钥
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required}
       DB_USERNAME: ${POSTGRES_USER}
@@ -97,7 +97,8 @@ services:
       APP_CORS_ALLOWED_ORIGINS: ${APP_CORS_ALLOWED_ORIGINS:-}
     volumes:
       - /etc/localtime:/etc/localtime:ro
-#      - /etc/timezone:/etc/timezone:ro
+      # 评测报告持久化：容器重建不丢失历史报告（application.yml eval.report-dir = target/eval-reports）
+      - ./eval-reports:/app/target/eval-reports
     healthcheck:
       test: ["CMD-SHELL", "curl -f http://localhost:9090/actuator/health || exit 1"]
       interval: 30s
