@@ -32,6 +32,11 @@ services:
       timeout: 5s  # 超时时间
       retries: 12  # 重试次数
       start_period: 30s  # 首次检查等待时间
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     networks:
       - afs-network  # 使用自定义网络
 
@@ -51,6 +56,11 @@ services:
       timeout: 5s
       retries: 12
       start_period: 10s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     networks:
       - afs-network
 
@@ -86,7 +96,7 @@ services:
       EVAL_THRESHOLD_DANGEROUS_TOTAL: ${EVAL_THRESHOLD_DANGEROUS_TOTAL:-0}
       AGENT_MAX_STEPS: ${AGENT_MAX_STEPS:-3}
       JAVA_OPTS: "-Xmx512m -Xms256m"  # JVM 内存配置
-      APP_CORS_ALLOWED_ORIGINS: http://localhost:3000,http://localhost:5173,http://127.0.0.1:3000,http://127.0.0.1:5173,http://192.168.16.11:3000  # CORS 允许的来源
+      APP_CORS_ALLOWED_ORIGINS: ${APP_CORS_ALLOWED_ORIGINS:-http://localhost:3000,http://localhost:5173,http://127.0.0.1:3000,http://127.0.0.1:5173}  # CORS 允许的来源；内网 IP 通过 .env 注入
     ports:
       - "8080:8080"
     volumes:
@@ -97,6 +107,11 @@ services:
       timeout: 10s
       retries: 3
       start_period: 60s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     networks:
       - afs-network
 
@@ -119,6 +134,11 @@ services:
       interval: 30s
       timeout: 10s
       retries: 3
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     networks:
       - afs-network
 

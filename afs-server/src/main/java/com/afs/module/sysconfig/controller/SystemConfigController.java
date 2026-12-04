@@ -25,7 +25,6 @@ import java.util.Map;
 @RequiredArgsConstructor
 @RestController
 @RequestMapping("/api/config")
-@CrossOrigin
 public class SystemConfigController {
 
     /** 系统配置服务 */

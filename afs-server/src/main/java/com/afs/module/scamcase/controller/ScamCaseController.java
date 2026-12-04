@@ -30,7 +30,6 @@ import java.util.Map;
 @RequiredArgsConstructor
 @RestController
 @RequestMapping("/api/cases")
-@CrossOrigin
 public class ScamCaseController {
 
     /** 诈骗案例服务 */

@@ -4,9 +4,10 @@
 #   开发: docker compose -f docker-compose.yml -f docker-compose.monitoring.yml up -d
 #   生产: docker compose -f docker-compose.prod.yml -f docker-compose.monitoring.yml up -d
 #
-# 访问入口：
-#   - Prometheus: http://localhost:9091
-#   - Grafana:    http://localhost:3001（默认 admin/admin，可用 GRAFANA_PASSWORD 覆盖）
+# 访问入口（仅绑定宿主机回环地址，外部访问走 SSH 隧道）：
+#   - Prometheus: http://127.0.0.1:9091
+#   - Grafana:    http://127.0.0.1:3001（GRAFANA_PASSWORD 必填，否则监控栈拒绝启动）
+#   - SSH 隧道示例: ssh -L 3001:localhost:3001 -L 9091:localhost:9091 user@host
 #
 # afs-server 的 9090 管理端口不映射到宿主机，仅容器内网可达。
 
@@ -22,7 +23,7 @@ services:
       - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - prometheus_data:/prometheus
     ports:
-      - "9091:9090"
+      - "127.0.0.1:9091:9090"
     networks:
       - afs-network
 
@@ -34,7 +35,7 @@ services:
       - prometheus
     environment:
       GF_SECURITY_ADMIN_USER: ${GRAFANA_USER:-admin}
-      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:?GRAFANA_PASSWORD is required}
       GF_USERS_ALLOW_SIGN_UP: "false"
       TZ: Asia/Shanghai
     volumes:
@@ -42,7 +43,7 @@ services:
       - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
       - grafana_data:/var/lib/grafana
     ports:
-      - "3001:3000"
+      - "127.0.0.1:3001:3000"
     networks:
       - afs-network
 

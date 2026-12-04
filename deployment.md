@@ -19,12 +19,12 @@
                     │                 ▼                  │
              ┌──────▼─────┐   阿里云百炼 DashScope   ┌───▼─────────┐
              │   redis    │                           │ prometheus  │
-             └────────────┘                           │ :9090 → 9091│
+             └────────────┘                           │ :9090 → 9091（仅回环）│
                                                       └──────┬──────┘
                                                              │ PromQL
                                                       ┌──────▼──────┐
                                                       │   grafana   │
-                                                      │ :3000 → 3001│
+                                                      │ :3000 → 3001（仅回环）│
                                                       └─────────────┘
 ```
 
@@ -36,10 +36,10 @@
 | `afs-server` | Maven 构建 → JRE | `8080`、`9090` | REST API、SSE、RAG 编排；`9090` 为 Actuator/指标管理端口 |
 | `postgres` | `pgvector/pgvector:pg17` | `5432` | 业务数据、向量与全文索引 |
 | `redis` | `redis:7-alpine` | `6379` | 登录失败计数、JWT 吊销黑名单、系统配置和字典缓存 |
-| `prometheus` | `prom/prometheus:v2.55.1` | `9090`（宿主机 `9091`） | 抓取后端指标，保留 15 天 |
-| `grafana` | `grafana/grafana:11.3.0` | `3000`（宿主机 `3001`） | 预置 RAG 指标与评测看板 |
+| `prometheus` | `prom/prometheus:v2.55.1` | `9090`（宿主机 `127.0.0.1:9091`，仅回环） | 抓取后端指标，保留 15 天 |
+| `grafana` | `grafana/grafana:11.3.0` | `3000`（宿主机 `127.0.0.1:3001`，仅回环） | 预置 RAG 指标与评测看板 |
 
-上述是容器内部端口，不代表都对公网开放。生产 Compose 将前端映射到宿主机 `3000`，数据库仅绑定宿主机回环地址 `127.0.0.1:5432`，Redis 不发布宿主机端口；后端 `8080` 默认映射宿主机，建议通过防火墙限制。**管理端口 `9090` 不映射到宿主机**，只允许 Prometheus 通过 Compose 内网访问。监控栈为可选叠加（`docker-compose.monitoring.yml`），Grafana 映射宿主机 `3001`、Prometheus 映射 `9091`，同样建议限制来源 IP。
+上述是容器内部端口，不代表都对公网开放。生产 Compose 将前端映射到宿主机 `3000`，数据库仅绑定宿主机回环地址 `127.0.0.1:5432`，Redis 不发布宿主机端口；后端 `8080` 也不映射宿主机，仅容器内网可达（nginx 反代）。**管理端口 `9090` 不映射到宿主机**，只允许 Prometheus 通过 Compose 内网访问。监控栈为可选叠加（`docker-compose.monitoring.yml`），Grafana `3001` 与 Prometheus `9091` 仅绑定宿主机回环地址，外部访问走 SSH 隧道。
 
 ### Redis 服务说明
 
@@ -88,7 +88,7 @@ sudo firewall-cmd --permanent --add-port=3000/tcp
 sudo firewall-cmd --reload
 ```
 
-数据库端口 `5432` 和后端端口 `8080` 不建议对公网开放。
+后端 8080 仅容器内网（nginx 反代）可达；数据库端口 5432 仅绑定宿主机回环；监控栈 Prometheus 9091 与 Grafana 3001 也仅绑定回环地址。
 
 ### 2.4 时区
 
@@ -107,7 +107,6 @@ POSTGRES_PASSWORD=请替换为强密码
 POSTGRES_DB=afs
 POSTGRES_PORT=5432
 
-SERVER_PORT=8080
 WEB_PORT=3000
 JAVA_OPTS=-Xmx512m -Xms256m
 
@@ -140,7 +139,7 @@ AGENT_MAX_STEPS=3
 - 生产环境保持 Swagger 关闭；需要临时调试时再设置 `SPRINGDOC_API_DOCS_ENABLED=true` 和 `SPRINGDOC_SWAGGER_UI_ENABLED=true`。
 - 前后端同源反向代理时通常无需调整 CORS；分离部署时通过 `APP_CORS_ALLOWED_ORIGINS` 配置实际域名。
 - 使用镜像部署时，补充 `REGISTRY`、`IMAGE_NAME_SERVER`、`IMAGE_NAME_WEB`、`IMAGE_TAG`。
-- `GRAFANA_USER` / `GRAFANA_PASSWORD` 只在启用监控栈时使用，默认 `admin/admin`，生产环境必须修改；Grafana 的 3001 与 Prometheus 的 9091 建议只对可信 IP 开放。
+- `GRAFANA_USER` / `GRAFANA_PASSWORD` 只在启用监控栈时使用；`GRAFANA_PASSWORD` 必填，未配置时监控栈拒绝启动；Grafana 的 `3001` 与 Prometheus 的 `9091` 仅绑定宿主机回环地址，外部访问走 SSH 隧道（`ssh -L 3001:localhost:3001 -L 9091:localhost:9091 user@host`）。
 - `EVAL_SCHEDULE_ENABLED=true` 后按 `EVAL_SCHEDULE_CRON`（默认每天 03:00）自动执行离线评测；`EVAL_SCHEDULE_INCLUDE_ANSWER=false` 只评测检索、不消耗模型额度。阈值只影响告警日志，不会中断服务。
 - `AGENT_MAX_STEPS` 控制深度研判单次最多工具调用轮数，默认 `3`；调大能处理更复杂的多步分析，但会增加模型调用次数和耗时。
 - 其余变量的含义与默认值见 [.env.example](.env.example) 和 [docker-compose.prod.yml](docker-compose.prod.yml)。
@@ -175,7 +174,7 @@ docker compose -f docker-compose.prod.yml ps
 docker compose -f docker-compose.prod.yml -f docker-compose.monitoring.yml up -d
 ```
 
-监控栈依赖仓库中的 `docker-compose.monitoring.yml` 和 `monitoring/` 目录，不会改动应用栈配置。启动后 Grafana 位于 `http://<服务器IP>:3001`，Prometheus 位于 `http://<服务器IP>:9091`。
+监控栈依赖仓库中的 `docker-compose.monitoring.yml` 和 `monitoring/` 目录，不会改动应用栈配置。监控栈端口仅绑定宿主机回环地址，需走 SSH 隧道访问：`ssh -L 3001:localhost:3001 -L 9091:localhost:9091 user@host`，隧道建立后本地浏览器打开 `http://localhost:3001`（Grafana）或 `http://localhost:9091`（Prometheus）。
 
 ### 4.3 验证
 
@@ -241,7 +240,7 @@ docker compose -f docker-compose.prod.yml -f docker-compose.monitoring.yml up -d
 | `POSTGRES_PASSWORD` | 数据库密码 |
 | `AI_DASHSCOPE_API_KEY` | 百炼 API Key |
 | `JWT_SECRET` | 生产环境 JWT 签名密钥，必须配置为足够长的随机值 |
-| `GRAFANA_USER` / `GRAFANA_PASSWORD` | 可选，Grafana 管理员账号；未配置时默认 `admin/admin`，生产建议配置 |
+| `GRAFANA_USER` / `GRAFANA_PASSWORD` | Grafana 管理员账号；`GRAFANA_PASSWORD` 必填，未配置时监控栈拒绝启动（主服务不受影响） |
 | `EVAL_SCHEDULE_ENABLED` | 可选仓库 Variable，控制生产定时评测；默认 `true`，设为 `false` 可关闭 |
 
 工作流会自动上传 `docker-compose.prod.yml`、`docker-compose.monitoring.yml` 和 `monitoring/` 目录，并把监控与评测变量写入服务器 `.env`。
@@ -380,20 +379,20 @@ docker compose -f docker-compose.prod.yml down -v
 docker compose -f docker-compose.prod.yml -f docker-compose.monitoring.yml ps
 docker compose -f docker-compose.prod.yml -f docker-compose.monitoring.yml logs --tail=100 prometheus grafana
 
-# 抓取目标是否正常：浏览器打开 http://<服务器IP>:9091/targets
-# Grafana 看板：http://<服务器IP>:3001 → AFS / AFS RAG 概览
+# 抓取目标是否正常：SSH 隧道后浏览器打开 http://localhost:9091/targets
+# Grafana 看板：SSH 隧道后 http://localhost:3001 → AFS / AFS RAG 概览
 
 # 查看评测相关日志
 docker compose -f docker-compose.prod.yml logs afs-server | grep 'RAG 评测'
 ```
 
-手动触发评测并查询结果（需要管理员 Bearer Token）：
+手动触发评测并查询结果（需要管理员 Bearer Token；后端 8080 不映射宿主机，改用容器内执行）：
 
 ```bash
-curl -X POST 'http://localhost:8080/api/eval/rag/run?includeAnswer=true' \
+docker exec afs-server curl -X POST 'http://localhost:8080/api/eval/rag/run?includeAnswer=true' \
   -H 'Authorization: Bearer <管理员Token>'
 
-curl 'http://localhost:8080/api/eval/rag/<runId>' \
+docker exec afs-server curl 'http://localhost:8080/api/eval/rag/<runId>' \
   -H 'Authorization: Bearer <管理员Token>'
 ```
 

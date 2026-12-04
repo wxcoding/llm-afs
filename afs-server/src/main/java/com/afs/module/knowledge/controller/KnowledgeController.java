@@ -38,7 +38,6 @@ import java.util.Map;
 @RequiredArgsConstructor
 @RestController
 @RequestMapping("/api/knowledge")
-@CrossOrigin
 public class KnowledgeController {
 
     /** 知识库业务服务 */

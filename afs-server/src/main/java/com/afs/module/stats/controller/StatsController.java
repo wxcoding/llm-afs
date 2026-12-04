@@ -20,7 +20,6 @@ import java.util.Map;
 @RequiredArgsConstructor
 @RestController
 @RequestMapping("/api/stats")
-@CrossOrigin
 public class StatsController {
 
     /** 统计服务 */
