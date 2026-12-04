@@ -213,19 +213,20 @@ class KnowledgeServiceVersionAuditTest {
         assertSame(inserted, audit);
     }
 
-    // 提交审核（修改已有知识）：知识置为待审核并下架向量
+    // 提交审核（修改已有知识）：原知识状态保持不变，不调用 updateById/deleteKnowledgeDocument
     @Test
-    void submitForAudit_existingKnowledge_setsPendingAndDeletesVector() {
+    void submitForAudit_existingKnowledge_leavesActiveUntouched() {
         Knowledge existing = new Knowledge();
+        existing.setId(3L);
         existing.setStatus(KnowledgeStatus.ACTIVE.getCode());
         when(knowledgeMapper.selectById(3L)).thenReturn(existing);
 
         knowledgeService.submitForAudit(3L, "新标题", "新内容", "新分类", 7L);
 
-        ArgumentCaptor<Knowledge> captor = ArgumentCaptor.forClass(Knowledge.class);
-        verify(knowledgeMapper).updateById(captor.capture());
-        assertEquals(KnowledgeStatus.PENDING_REVIEW.getCode(), captor.getValue().getStatus());
-        verify(ragIngestionService).deleteKnowledgeDocument(3L);
+        // 原知识不改动
+        verify(knowledgeMapper, never()).updateById(any(Knowledge.class));
+        verify(ragIngestionService, never()).deleteKnowledgeDocument(any());
+        // 审核记录正常创建
         verify(auditMapper).insert(any(KnowledgeAudit.class));
     }
 
@@ -252,12 +253,31 @@ class KnowledgeServiceVersionAuditTest {
         assertSame(expected, knowledgeService.getPendingAudits());
     }
 
-    // 审核通过：审核记录不存在返回 null
+    // 审核通过：审核记录不存在抛 404
     @Test
-    void approveAudit_notFound_returnsNull() {
+    void approveAudit_notFound_throwsNotFound() {
         when(auditMapper.selectById(9L)).thenReturn(null);
 
-        assertNull(knowledgeService.approveAudit(9L, 1L, "同意"));
+        BusinessException exception = assertThrows(BusinessException.class,
+                () -> knowledgeService.approveAudit(9L, 1L, "同意"));
+
+        assertEquals(HttpStatus.NOT_FOUND, exception.getStatus());
+        verify(auditMapper, never()).updateById(any(KnowledgeAudit.class));
+        verifyNoInteractions(knowledgeMapper, ragIngestionService, ragIngestionDispatcher);
+    }
+
+    // 审核通过：非 pending 状态抛 400 重复审批
+    @Test
+    void approveAudit_notPending_throwsBadRequest() {
+        KnowledgeAudit audit = new KnowledgeAudit();
+        audit.setAuditStatus("approved");
+        when(auditMapper.selectById(1L)).thenReturn(audit);
+
+        BusinessException exception = assertThrows(BusinessException.class,
+                () -> knowledgeService.approveAudit(1L, 8L, "同意"));
+
+        assertEquals(HttpStatus.BAD_REQUEST, exception.getStatus());
+        assertEquals("审核记录已处理", exception.getMessage());
         verify(auditMapper, never()).updateById(any(KnowledgeAudit.class));
         verifyNoInteractions(knowledgeMapper, ragIngestionService, ragIngestionDispatcher);
     }
@@ -266,6 +286,7 @@ class KnowledgeServiceVersionAuditTest {
     @Test
     void approveAudit_withKnowledgeId_updatesKnowledgeAndSyncsVector() {
         KnowledgeAudit audit = new KnowledgeAudit();
+        audit.setAuditStatus("pending");
         audit.setKnowledgeId(5L);
         audit.setTitle("标题");
         audit.setContent("内容");
@@ -294,6 +315,7 @@ class KnowledgeServiceVersionAuditTest {
     @Test
     void approveAudit_withoutKnowledgeId_createsKnowledgeAndBackfillsAudit() {
         KnowledgeAudit audit = new KnowledgeAudit();
+        audit.setAuditStatus("pending");
         audit.setTitle("标题");
         audit.setContent("内容");
         audit.setCategory("分类");
@@ -316,6 +338,7 @@ class KnowledgeServiceVersionAuditTest {
     @Test
     void approveAudit_vectorSyncFails_stillReturnsApproved() {
         KnowledgeAudit audit = new KnowledgeAudit();
+        audit.setAuditStatus("pending");
         audit.setKnowledgeId(5L);
         audit.setContent("内容");
         when(auditMapper.selectById(1L)).thenReturn(audit);
@@ -327,19 +350,39 @@ class KnowledgeServiceVersionAuditTest {
         assertEquals("approved", result.getAuditStatus());
     }
 
-    // 审核拒绝：审核记录不存在返回 null
+    // 审核拒绝：审核记录不存在抛 404
     @Test
-    void rejectAudit_notFound_returnsNull() {
+    void rejectAudit_notFound_throwsNotFound() {
         when(auditMapper.selectById(9L)).thenReturn(null);
 
-        assertNull(knowledgeService.rejectAudit(9L, 1L, "不合适"));
+        BusinessException exception = assertThrows(BusinessException.class,
+                () -> knowledgeService.rejectAudit(9L, 1L, "不合适"));
+
+        assertEquals(HttpStatus.NOT_FOUND, exception.getStatus());
         verify(auditMapper, never()).updateById(any(KnowledgeAudit.class));
     }
 
-    // 审核拒绝（关联已有知识）：记录置 rejected，知识置 REJECTED 并删除向量
+    // 审核拒绝：非 pending 状态抛 400 重复审批
     @Test
-    void rejectAudit_withKnowledge_setsRejectedAndDeletesVector() {
+    void rejectAudit_notPending_throwsBadRequest() {
         KnowledgeAudit audit = new KnowledgeAudit();
+        audit.setAuditStatus("rejected");
+        when(auditMapper.selectById(1L)).thenReturn(audit);
+
+        BusinessException exception = assertThrows(BusinessException.class,
+                () -> knowledgeService.rejectAudit(1L, 8L, "拒绝"));
+
+        assertEquals(HttpStatus.BAD_REQUEST, exception.getStatus());
+        assertEquals("审核记录已处理", exception.getMessage());
+        verify(auditMapper, never()).updateById(any(KnowledgeAudit.class));
+        verifyNoInteractions(knowledgeMapper, ragIngestionService);
+    }
+
+    // 审核拒绝（关联 PENDING_REVIEW 知识）：记录置 rejected，知识置 REJECTED 并删除向量
+    @Test
+    void rejectAudit_pendingKnowledge_marksRejectedAndDeletesVector() {
+        KnowledgeAudit audit = new KnowledgeAudit();
+        audit.setAuditStatus("pending");
         audit.setKnowledgeId(5L);
         when(auditMapper.selectById(1L)).thenReturn(audit);
         Knowledge knowledge = new Knowledge();
@@ -361,10 +404,32 @@ class KnowledgeServiceVersionAuditTest {
         verify(ragIngestionService).deleteKnowledgeDocument(5L);
     }
 
+    // 审核拒绝：关联 ACTIVE 知识时原知识保持不变
+    @Test
+    void rejectAudit_activeKnowledge_leavesUntouched() {
+        KnowledgeAudit audit = new KnowledgeAudit();
+        audit.setAuditStatus("pending");
+        audit.setKnowledgeId(5L);
+        when(auditMapper.selectById(1L)).thenReturn(audit);
+        Knowledge knowledge = new Knowledge();
+        knowledge.setId(5L);
+        knowledge.setStatus(KnowledgeStatus.ACTIVE.getCode());
+        when(knowledgeMapper.selectById(5L)).thenReturn(knowledge);
+
+        knowledgeService.rejectAudit(1L, 8L, "拒绝");
+
+        // 审核记录正常更新
+        verify(auditMapper).updateById(audit);
+        // ACTIVE 知识不改动
+        verify(knowledgeMapper, never()).updateById(any(Knowledge.class));
+        verifyNoInteractions(ragIngestionService);
+    }
+
     // 审核拒绝：知识已被删除时仅更新审核记录，不触碰向量库
     @Test
     void rejectAudit_knowledgeMissing_onlyUpdatesAudit() {
         KnowledgeAudit audit = new KnowledgeAudit();
+        audit.setAuditStatus("pending");
         audit.setKnowledgeId(5L);
         when(auditMapper.selectById(1L)).thenReturn(audit);
         when(knowledgeMapper.selectById(5L)).thenReturn(null);
@@ -379,6 +444,7 @@ class KnowledgeServiceVersionAuditTest {
     @Test
     void rejectAudit_withoutKnowledgeId_onlyUpdatesAudit() {
         KnowledgeAudit audit = new KnowledgeAudit();
+        audit.setAuditStatus("pending");
         when(auditMapper.selectById(1L)).thenReturn(audit);
 
         knowledgeService.rejectAudit(1L, 8L, "拒绝");

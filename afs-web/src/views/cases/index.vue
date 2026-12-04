@@ -512,8 +512,7 @@ const submitAudit = async () => {
     title: form.value.title,
     type: form.value.type,
     content: form.value.content,
-    tips: form.value.tips,
-    submitUserId: userStore.userId
+    tips: form.value.tips
   })
   ElMessage.success('已提交审核，等待管理员审批')
   formVisible.value = false

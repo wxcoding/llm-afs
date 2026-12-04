@@ -4,13 +4,16 @@ import com.afs.exception.BusinessException;
 import com.afs.enums.VectorStatus;
 import com.afs.module.rag.ingestion.RagIngestionDispatcher;
 import com.afs.module.rag.ingestion.RagIngestionService;
+import com.afs.module.scamcase.entity.CaseAudit;
 import com.afs.module.scamcase.entity.ScamCase;
+import com.afs.module.scamcase.mapper.CaseAuditMapper;
 import com.afs.module.scamcase.mapper.ScamCaseMapper;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.HttpStatus;
 
 import java.util.List;
 import java.util.Set;
@@ -30,6 +33,9 @@ class ScamCaseServiceTest {
 
     @Mock
     private ScamCaseMapper scamCaseMapper;
+
+    @Mock
+    private CaseAuditMapper caseAuditMapper;
 
     @Mock
     private RagIngestionService ragIngestionService;
@@ -197,6 +203,101 @@ class ScamCaseServiceTest {
 
         assertEquals(1, dispatched);
         verify(ragIngestionDispatcher).dispatchScamCaseUpsert(4L);
+    }
+
+    // ==================== 审核流程 ====================
+
+    // 提交审核（新增）：创建 PENDING_REVIEW 案例并插入 pending 审核记录
+    @Test
+    void submitForAudit_newCase_createsPendingCase() {
+        CaseAudit audit = scamCaseService.submitForAudit(null, "标题", "电信诈骗", "内容", "提示", 7L);
+
+        verify(scamCaseMapper).insert(any(ScamCase.class));
+        verify(caseAuditMapper).insert(any(CaseAudit.class));
+        assertNotNull(audit);
+        assertEquals("pending", audit.getAuditStatus());
+        assertEquals(7L, audit.getSubmitUserId());
+    }
+
+    // 提交审核（已有案例）：原案例状态保持 ACTIVE，不调用 updateById/deleteScamCaseDocument
+    @Test
+    void submitForAudit_existingCase_leavesActiveCaseUntouched() {
+        ScamCase existing = new ScamCase();
+        existing.setId(3L);
+        existing.setStatus("ACTIVE");
+        when(scamCaseMapper.selectById(3L)).thenReturn(existing);
+
+        scamCaseService.submitForAudit(3L, "新标题", "电信诈骗", "新内容", null, 7L);
+
+        verify(scamCaseMapper, never()).updateById(any(ScamCase.class));
+        verify(ragIngestionService, never()).deleteScamCaseDocument(any());
+        verify(caseAuditMapper).insert(any(CaseAudit.class));
+    }
+
+    // 审核通过：非 pending 状态抛 400 重复审批
+    @Test
+    void approveAudit_notPending_throwsBadRequest() {
+        CaseAudit audit = new CaseAudit();
+        audit.setAuditStatus("approved");
+        when(caseAuditMapper.selectById(1L)).thenReturn(audit);
+
+        BusinessException exception = assertThrows(BusinessException.class,
+                () -> scamCaseService.approveAudit(1L, 8L, "同意"));
+
+        assertEquals(HttpStatus.BAD_REQUEST, exception.getStatus());
+        assertEquals("审核记录已处理", exception.getMessage());
+    }
+
+    // 审核拒绝：非 pending 状态抛 400 重复审批
+    @Test
+    void rejectAudit_notPending_throwsBadRequest() {
+        CaseAudit audit = new CaseAudit();
+        audit.setAuditStatus("rejected");
+        when(caseAuditMapper.selectById(1L)).thenReturn(audit);
+
+        BusinessException exception = assertThrows(BusinessException.class,
+                () -> scamCaseService.rejectAudit(1L, 8L, "拒绝"));
+
+        assertEquals(HttpStatus.BAD_REQUEST, exception.getStatus());
+        assertEquals("审核记录已处理", exception.getMessage());
+    }
+
+    // 审核拒绝：关联 PENDING_REVIEW 案例时置 REJECTED 并删除向量
+    @Test
+    void rejectAudit_pendingCase_marksRejected() {
+        CaseAudit audit = new CaseAudit();
+        audit.setAuditStatus("pending");
+        audit.setCaseId(5L);
+        when(caseAuditMapper.selectById(1L)).thenReturn(audit);
+        ScamCase scamCase = new ScamCase();
+        scamCase.setId(5L);
+        scamCase.setStatus("PENDING_REVIEW");
+        when(scamCaseMapper.selectById(5L)).thenReturn(scamCase);
+
+        scamCaseService.rejectAudit(1L, 8L, "拒绝");
+
+        verify(scamCaseMapper).updateById(scamCase);
+        assertEquals("REJECTED", scamCase.getStatus());
+        verify(ragIngestionService).deleteScamCaseDocument(5L);
+    }
+
+    // 审核拒绝：关联 ACTIVE 案例时原案例保持不变
+    @Test
+    void rejectAudit_activeCase_leavesUntouched() {
+        CaseAudit audit = new CaseAudit();
+        audit.setAuditStatus("pending");
+        audit.setCaseId(5L);
+        when(caseAuditMapper.selectById(1L)).thenReturn(audit);
+        ScamCase scamCase = new ScamCase();
+        scamCase.setId(5L);
+        scamCase.setStatus("ACTIVE");
+        when(scamCaseMapper.selectById(5L)).thenReturn(scamCase);
+
+        scamCaseService.rejectAudit(1L, 8L, "拒绝");
+
+        verify(caseAuditMapper).updateById(audit);
+        verify(scamCaseMapper, never()).updateById(any(ScamCase.class));
+        verify(ragIngestionService, never()).deleteScamCaseDocument(any());
     }
 
     private ScamCase buildCase(Long id, String title) {

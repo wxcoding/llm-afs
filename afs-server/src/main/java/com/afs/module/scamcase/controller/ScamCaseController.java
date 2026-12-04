@@ -3,6 +3,7 @@ package com.afs.module.scamcase.controller;
 import com.afs.common.annotation.RequireRole;
 import com.afs.common.Result;
 import com.afs.common.constant.Roles;
+import com.afs.exception.BusinessException;
 import com.afs.module.knowledge.service.KnowledgeService;
 import com.afs.module.scamcase.entity.CaseAudit;
 import com.afs.module.scamcase.entity.ScamCase;
@@ -76,8 +77,14 @@ public class ScamCaseController {
     @Operation(summary = "获取案例详情")
     @GetMapping("/{id}")
     public Result<ScamCase> getCaseById(
-            @Parameter(description = "案例 ID", required = true) @PathVariable Long id) {
-        return Result.success(scamCaseService.getCaseById(id));
+            @Parameter(description = "案例 ID", required = true) @PathVariable Long id,
+            HttpServletRequest request) {
+        ScamCase scamCase = scamCaseService.getCaseById(id);
+        boolean admin = Roles.ADMIN.equals(request.getAttribute(AuthInterceptor.ROLE_ATTRIBUTE));
+        if (!admin && scamCase != null && !"ACTIVE".equals(scamCase.getStatus())) {
+            throw BusinessException.notFound("内容不存在");
+        }
+        return Result.success(scamCase);
     }
 
     /**
@@ -166,8 +173,9 @@ public class ScamCaseController {
             @RequestParam String type,
             @RequestParam String content,
             @RequestParam(required = false) String tips,
-            @RequestParam Long submitUserId) {
-        return Result.success(scamCaseService.submitForAudit(caseId, title, type, content, tips, submitUserId));
+            HttpServletRequest httpRequest) {
+        Long userId = (Long) httpRequest.getAttribute(AuthInterceptor.USER_ID_ATTRIBUTE);
+        return Result.success(scamCaseService.submitForAudit(caseId, title, type, content, tips, userId));
     }
 
     @Operation(summary = "获取待审核案例列表", description = "管理员查看待审核的案例")
@@ -182,9 +190,10 @@ public class ScamCaseController {
     @PostMapping("/audit/{auditId}/approve")
     public Result<CaseAudit> approveAudit(
             @Parameter(description = "审核记录 ID") @PathVariable Long auditId,
-            @RequestParam Long auditUserId,
-            @RequestParam(required = false) String comment) {
-        return Result.success(scamCaseService.approveAudit(auditId, auditUserId, comment));
+            @RequestParam(required = false) String comment,
+            HttpServletRequest httpRequest) {
+        Long userId = (Long) httpRequest.getAttribute(AuthInterceptor.USER_ID_ATTRIBUTE);
+        return Result.success(scamCaseService.approveAudit(auditId, userId, comment));
     }
 
     @Operation(summary = "审核拒绝")
@@ -192,8 +201,9 @@ public class ScamCaseController {
     @PostMapping("/audit/{auditId}/reject")
     public Result<CaseAudit> rejectAudit(
             @Parameter(description = "审核记录 ID") @PathVariable Long auditId,
-            @RequestParam Long auditUserId,
-            @RequestParam(required = false) String comment) {
-        return Result.success(scamCaseService.rejectAudit(auditId, auditUserId, comment));
+            @RequestParam(required = false) String comment,
+            HttpServletRequest httpRequest) {
+        Long userId = (Long) httpRequest.getAttribute(AuthInterceptor.USER_ID_ATTRIBUTE);
+        return Result.success(scamCaseService.rejectAudit(auditId, userId, comment));
     }
 }

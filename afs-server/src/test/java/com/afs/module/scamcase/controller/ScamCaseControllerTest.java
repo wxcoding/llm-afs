@@ -1,10 +1,13 @@
 package com.afs.module.scamcase.controller;
 
+import com.afs.common.constant.Roles;
 import com.afs.exception.BusinessException;
 import com.afs.exception.GlobalExceptionHandler;
 import com.afs.module.knowledge.service.KnowledgeService;
+import com.afs.module.scamcase.entity.CaseAudit;
 import com.afs.module.scamcase.entity.ScamCase;
 import com.afs.module.scamcase.service.ScamCaseService;
+import com.afs.security.AuthInterceptor;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
@@ -78,7 +81,7 @@ class ScamCaseControllerTest {
         verify(scamCaseService).getAllCases();
     }
 
-    // 按 ID 查询案例详情
+    // 按 ID 查询案例详情（普通用户看不到非 ACTIVE）
     @Test
     void getCaseByIdReturnsCase() throws Exception {
         when(scamCaseService.getCaseById(1L)).thenReturn(buildCase(1L, "案例A"));
@@ -87,6 +90,30 @@ class ScamCaseControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.id").value(1))
                 .andExpect(jsonPath("$.data.title").value("案例A"));
+    }
+
+    // 普通用户请求非 ACTIVE 案例时返回 404
+    @Test
+    void getCaseById_nonActiveForNormalUserReturns404() throws Exception {
+        ScamCase pending = buildCase(3L, "待审核");
+        pending.setStatus("PENDING_REVIEW");
+        when(scamCaseService.getCaseById(3L)).thenReturn(pending);
+
+        mockMvc.perform(get("/api/cases/3"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.success").value(false));
+    }
+
+    // 管理员可看到非 ACTIVE 案例
+    @Test
+    void getCaseById_adminCanSeeNonActive() throws Exception {
+        ScamCase pending = buildCase(3L, "待审核");
+        pending.setStatus("PENDING_REVIEW");
+        when(scamCaseService.getCaseById(3L)).thenReturn(pending);
+
+        mockMvc.perform(get("/api/cases/3").requestAttr(AuthInterceptor.ROLE_ATTRIBUTE, Roles.ADMIN))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.title").value("待审核"));
     }
 
     // 新增案例成功
@@ -158,9 +185,60 @@ class ScamCaseControllerTest {
         pending.setStatus("PENDING_REVIEW");
         when(scamCaseService.getAllCases()).thenReturn(List.of(buildCase(1L, "案例A"), pending));
 
-        mockMvc.perform(get("/api/cases").requestAttr("role", "admin"))
+        mockMvc.perform(get("/api/cases").requestAttr(AuthInterceptor.ROLE_ATTRIBUTE, Roles.ADMIN))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.length()").value(2));
+    }
+
+    // ==================== 审核流程 ====================
+
+    // 提交案例审核：submitUserId 从登录态取，不从参数
+    @Test
+    void submitAudit_usesSessionUserId() throws Exception {
+        CaseAudit audit = new CaseAudit();
+        audit.setAuditStatus("pending");
+        when(scamCaseService.submitForAudit(eq(null), eq("标题"), eq("电信诈骗"),
+                eq("内容"), eq("提示"), eq(7L))).thenReturn(audit);
+
+        mockMvc.perform(post("/api/cases/audit/submit")
+                        .param("title", "标题")
+                        .param("type", "电信诈骗")
+                        .param("content", "内容")
+                        .param("tips", "提示")
+                        .requestAttr(AuthInterceptor.USER_ID_ATTRIBUTE, 7L))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.auditStatus").value("pending"));
+        verify(scamCaseService).submitForAudit(null, "标题", "电信诈骗", "内容", "提示", 7L);
+    }
+
+    // 审核通过：userId 从登录态取
+    @Test
+    void approveAudit_usesSessionUserId() throws Exception {
+        CaseAudit audit = new CaseAudit();
+        audit.setAuditStatus("approved");
+        when(scamCaseService.approveAudit(1L, 8L, "同意")).thenReturn(audit);
+
+        mockMvc.perform(post("/api/cases/audit/{auditId}/approve", 1L)
+                        .param("comment", "同意")
+                        .requestAttr(AuthInterceptor.USER_ID_ATTRIBUTE, 8L))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.auditStatus").value("approved"));
+        verify(scamCaseService).approveAudit(1L, 8L, "同意");
+    }
+
+    // 审核拒绝：userId 从登录态取
+    @Test
+    void rejectAudit_usesSessionUserId() throws Exception {
+        CaseAudit audit = new CaseAudit();
+        audit.setAuditStatus("rejected");
+        when(scamCaseService.rejectAudit(1L, 8L, "内容不准确")).thenReturn(audit);
+
+        mockMvc.perform(post("/api/cases/audit/{auditId}/reject", 1L)
+                        .param("comment", "内容不准确")
+                        .requestAttr(AuthInterceptor.USER_ID_ATTRIBUTE, 8L))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.auditStatus").value("rejected"));
+        verify(scamCaseService).rejectAudit(1L, 8L, "内容不准确");
     }
 
     private ScamCase buildCase(Long id, String title) {

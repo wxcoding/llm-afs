@@ -2,6 +2,9 @@ package com.afs.module.knowledge.controller;
 
 import com.afs.common.annotation.RequireRole;
 import com.afs.common.Result;
+import com.afs.common.constant.Roles;
+import com.afs.enums.KnowledgeStatus;
+import com.afs.exception.BusinessException;
 import com.afs.module.knowledge.dto.AuditSubmitDTO;
 import com.afs.module.knowledge.dto.CreateTagDTO;
 import com.afs.module.knowledge.dto.KnowledgeUpsertDTO;
@@ -12,9 +15,11 @@ import com.afs.module.knowledge.entity.KnowledgeVersion;
 import com.afs.module.knowledge.service.KnowledgeService;
 import com.afs.module.knowledge.vo.BatchUploadResultVO;
 import com.afs.module.scamcase.service.ScamCaseService;
+import com.afs.security.AuthInterceptor;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
@@ -58,7 +63,8 @@ public class KnowledgeController {
     @GetMapping
     public Result<List<Knowledge>> getKnowledge(
             @Parameter(description = "分类筛选") @RequestParam(required = false) String category,
-            @Parameter(description = "关键词搜索") @RequestParam(required = false) String keyword) {
+            @Parameter(description = "关键词搜索") @RequestParam(required = false) String keyword,
+            HttpServletRequest request) {
         List<Knowledge> list;
         if (keyword != null && !keyword.isEmpty()) {
             list = knowledgeService.searchKnowledge(keyword);
@@ -66,6 +72,13 @@ public class KnowledgeController {
             list = knowledgeService.getKnowledgeByCategory(category);
         } else {
             list = knowledgeService.getAllKnowledge();
+        }
+        // 待审核/已拒绝的知识只对管理员可见
+        boolean admin = Roles.ADMIN.equals(request.getAttribute(AuthInterceptor.ROLE_ATTRIBUTE));
+        if (!admin) {
+            list = list.stream()
+                    .filter(k -> KnowledgeStatus.ACTIVE.getCode().equals(k.getStatus()))
+                    .toList();
         }
         return Result.success(list);
     }
@@ -79,8 +92,14 @@ public class KnowledgeController {
     @Operation(summary = "根据 ID 获取知识库")
     @GetMapping("/{id}")
     public Result<Knowledge> getKnowledgeById(
-            @Parameter(description = "知识库 ID", required = true) @PathVariable Long id) {
-        return Result.success(knowledgeService.getKnowledgeById(id));
+            @Parameter(description = "知识库 ID", required = true) @PathVariable Long id,
+            HttpServletRequest request) {
+        Knowledge knowledge = knowledgeService.getKnowledgeById(id);
+        boolean admin = Roles.ADMIN.equals(request.getAttribute(AuthInterceptor.ROLE_ATTRIBUTE));
+        if (!admin && knowledge != null && !KnowledgeStatus.ACTIVE.getCode().equals(knowledge.getStatus())) {
+            throw BusinessException.notFound("内容不存在");
+        }
+        return Result.success(knowledge);
     }
 
     /**
@@ -373,17 +392,20 @@ public class KnowledgeController {
      * 提交审核，提交知识库内容变更申请进行审核
      *
      * @param request 提交审核请求
+     * @param httpRequest HTTP 请求，用于取登录态用户
      * @return 创建的审核记录
      */
     @Operation(summary = "提交审核", description = "提交知识库内容变更申请进行审核")
     @PostMapping("/audit/submit")
-    public Result<KnowledgeAudit> submitForAudit(@RequestBody AuditSubmitDTO request) {
+    public Result<KnowledgeAudit> submitForAudit(@RequestBody AuditSubmitDTO request,
+                                                  HttpServletRequest httpRequest) {
+        Long userId = (Long) httpRequest.getAttribute(AuthInterceptor.USER_ID_ATTRIBUTE);
         return Result.success(knowledgeService.submitForAudit(
                 request.getKnowledgeId(),
                 request.getTitle(),
                 request.getContent(),
                 request.getCategory(),
-                request.getSubmitUserId()));
+                userId));
     }
 
     /**
@@ -402,8 +424,8 @@ public class KnowledgeController {
      * 审核通过，批准知识库变更申请
      *
      * @param auditId 审核 ID
-     * @param auditUserId 审核人 ID
      * @param comment 审核意见
+     * @param httpRequest HTTP 请求，用于取登录态审核人
      * @return 更新后的审核记录
      */
     @Operation(summary = "审核通过", description = "批准知识库变更申请")
@@ -411,17 +433,18 @@ public class KnowledgeController {
     @PostMapping("/audit/{auditId}/approve")
     public Result<KnowledgeAudit> approveAudit(
             @Parameter(description = "审核 ID", required = true) @PathVariable Long auditId,
-            @Parameter(description = "审核人 ID", required = true) @RequestParam Long auditUserId,
-            @Parameter(description = "审核意见") @RequestParam(required = false) String comment) {
-        return Result.success(knowledgeService.approveAudit(auditId, auditUserId, comment));
+            @Parameter(description = "审核意见") @RequestParam(required = false) String comment,
+            HttpServletRequest httpRequest) {
+        Long userId = (Long) httpRequest.getAttribute(AuthInterceptor.USER_ID_ATTRIBUTE);
+        return Result.success(knowledgeService.approveAudit(auditId, userId, comment));
     }
 
     /**
      * 审核拒绝，拒绝知识库变更申请
      *
      * @param auditId 审核 ID
-     * @param auditUserId 审核人 ID
      * @param comment 拒绝理由
+     * @param httpRequest HTTP 请求，用于取登录态审核人
      * @return 更新后的审核记录
      */
     @Operation(summary = "审核拒绝", description = "拒绝知识库变更申请")
@@ -429,8 +452,9 @@ public class KnowledgeController {
     @PostMapping("/audit/{auditId}/reject")
     public Result<KnowledgeAudit> rejectAudit(
             @Parameter(description = "审核 ID", required = true) @PathVariable Long auditId,
-            @Parameter(description = "审核人 ID", required = true) @RequestParam Long auditUserId,
-            @Parameter(description = "拒绝理由") @RequestParam(required = false) String comment) {
-        return Result.success(knowledgeService.rejectAudit(auditId, auditUserId, comment));
+            @Parameter(description = "拒绝理由") @RequestParam(required = false) String comment,
+            HttpServletRequest httpRequest) {
+        Long userId = (Long) httpRequest.getAttribute(AuthInterceptor.USER_ID_ATTRIBUTE);
+        return Result.success(knowledgeService.rejectAudit(auditId, userId, comment));
     }
 }

@@ -383,13 +383,11 @@ const handleSubmit = async (payload) => {
   submitting.value = true
   try {
     if (!isAdmin.value) {
-      const userId = userStore.userId
       await submitForAudit({
         knowledgeId: isEdit.value ? payload.id : null,
         title: payload.title,
         content: payload.content,
-        category: payload.category,
-        submitUserId: userId
+        category: payload.category
       })
       ElMessage.success('已提交审核，等待管理员审批')
     } else {
@@ -422,8 +420,7 @@ const handleSubmitAudit = async (payload) => {
       knowledgeId: null,
       title: payload.title,
       content: payload.content,
-      category: payload.category,
-      submitUserId: userStore.userId
+      category: payload.category
     })
     ElMessage.success('已提交审核，等待管理员审批')
     dialogVisible.value = false

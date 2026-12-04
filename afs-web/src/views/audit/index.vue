@@ -227,13 +227,13 @@ const switchType = (nextType) => {
 // 统一审核动作：按当前类型分派到对应接口
 const approveOne = (id, remark) =>
   type.value === 'knowledge'
-    ? approveKnowledge(id, userStore.userId, remark)
-    : approveCaseAudit(id, userStore.userId, remark)
+    ? approveKnowledge(id, remark)
+    : approveCaseAudit(id, remark)
 
 const rejectOne = (id, remark) =>
   type.value === 'knowledge'
-    ? rejectKnowledge(id, userStore.userId, remark)
-    : rejectCaseAudit(id, userStore.userId, remark)
+    ? rejectKnowledge(id, remark)
+    : rejectCaseAudit(id, remark)
 
 const approveCurrent = async () => {
   if (!currentItem.value || submitting.value || batching.value) return

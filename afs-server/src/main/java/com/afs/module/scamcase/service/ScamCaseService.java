@@ -259,20 +259,12 @@ public class ScamCaseService {
     @Transactional
     public CaseAudit submitForAudit(Long caseId, String title, String type,
                                      String content, String tips, Long submitUserId) {
-        ScamCase scamCase;
-
         if (caseId != null) {
-            // 修改已有案例：状态设为待审核，清除现有向量索引
-            scamCase = scamCaseMapper.selectById(caseId);
-            if (scamCase != null) {
-                scamCase.setStatus("PENDING_REVIEW");
-                scamCase.setVectorStatus(VectorStatus.PENDING.getCode());
-                scamCaseMapper.updateById(scamCase);
-                ragIngestionService.deleteScamCaseDocument(caseId);
-            }
+            // 已有案例：只读取存在性，不改动原记录状态与索引
+            scamCaseMapper.selectById(caseId);
         } else {
             // 新增案例：直接创建待审核状态的记录
-            scamCase = new ScamCase();
+            ScamCase scamCase = new ScamCase();
             scamCase.setTitle(title);
             scamCase.setType(type);
             scamCase.setContent(content);
@@ -322,6 +314,9 @@ public class ScamCaseService {
         if (audit == null) {
             throw BusinessException.notFound("审核记录不存在");
         }
+        if (!"pending".equals(audit.getAuditStatus())) {
+            throw BusinessException.badRequest("审核记录已处理");
+        }
 
         // 更新审核记录
         audit.setAuditStatus("approved");
@@ -348,7 +343,7 @@ public class ScamCaseService {
     }
 
     /**
-     * 审核拒绝：案例状态变 REJECTED，清除向量索引。
+     * 审核拒绝：仅当关联案例当前为 PENDING_REVIEW 时才置 REJECTED 并清除索引。
      *
      * @param auditId    审核记录 ID
      * @param auditUserId 审核人 ID
@@ -361,6 +356,9 @@ public class ScamCaseService {
         if (audit == null) {
             throw BusinessException.notFound("审核记录不存在");
         }
+        if (!"pending".equals(audit.getAuditStatus())) {
+            throw BusinessException.badRequest("审核记录已处理");
+        }
 
         // 更新审核记录
         audit.setAuditStatus("rejected");
@@ -369,10 +367,10 @@ public class ScamCaseService {
         audit.setAuditTime(LocalDateTime.now());
         caseAuditMapper.updateById(audit);
 
-        // 更新案例状态为已拒绝（仅针对已有案例）
+        // 仅当关联案例当前为 PENDING_REVIEW 时才改动，避免下架已发布内容
         if (audit.getCaseId() != null) {
             ScamCase scamCase = scamCaseMapper.selectById(audit.getCaseId());
-            if (scamCase != null) {
+            if (scamCase != null && "PENDING_REVIEW".equals(scamCase.getStatus())) {
                 scamCase.setStatus("REJECTED");
                 scamCase.setVectorStatus(VectorStatus.PENDING.getCode());
                 scamCaseMapper.updateById(scamCase);

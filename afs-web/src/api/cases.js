@@ -39,10 +39,10 @@ export const getPendingCaseAudits = () => {
   return request.get('/cases/audit/pending')
 }
 
-export const approveCaseAudit = (auditId, auditUserId, comment) => {
-  return request.post(`/cases/audit/${auditId}/approve`, null, { params: { auditUserId, comment } })
+export const approveCaseAudit = (auditId, comment) => {
+  return request.post(`/cases/audit/${auditId}/approve`, null, { params: { comment } })
 }
 
-export const rejectCaseAudit = (auditId, auditUserId, comment) => {
-  return request.post(`/cases/audit/${auditId}/reject`, null, { params: { auditUserId, comment } })
+export const rejectCaseAudit = (auditId, comment) => {
+  return request.post(`/cases/audit/${auditId}/reject`, null, { params: { comment } })
 }

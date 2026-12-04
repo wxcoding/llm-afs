@@ -1,6 +1,9 @@
 package com.afs.module.knowledge.controller;
 
+import com.afs.common.constant.Roles;
+import com.afs.enums.KnowledgeStatus;
 import com.afs.exception.BusinessException;
+import com.afs.exception.GlobalExceptionHandler;
 import com.afs.module.knowledge.entity.Knowledge;
 import com.afs.module.knowledge.entity.KnowledgeAudit;
 import com.afs.module.knowledge.entity.KnowledgeTag;
@@ -8,6 +11,7 @@ import com.afs.module.knowledge.entity.KnowledgeVersion;
 import com.afs.module.knowledge.service.KnowledgeService;
 import com.afs.module.knowledge.vo.BatchUploadResultVO;
 import com.afs.module.scamcase.service.ScamCaseService;
+import com.afs.security.AuthInterceptor;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.ServletException;
 import org.junit.jupiter.api.BeforeEach;
@@ -56,17 +60,24 @@ class KnowledgeControllerTest {
     void setUp() {
         knowledgeService = mock(KnowledgeService.class);
         scamCaseService = mock(ScamCaseService.class);
-        mockMvc = MockMvcBuilders.standaloneSetup(new KnowledgeController(knowledgeService, scamCaseService)).build();
+        mockMvc = MockMvcBuilders.standaloneSetup(new KnowledgeController(knowledgeService, scamCaseService))
+                .setControllerAdvice(new GlobalExceptionHandler())
+                .build();
     }
 
     // ==================== 基础 CRUD ====================
 
-    // 无筛选参数时查询全部知识
+    private Knowledge buildActiveKnowledge(String title) {
+        Knowledge k = new Knowledge();
+        k.setTitle(title);
+        k.setStatus(KnowledgeStatus.ACTIVE.getCode());
+        return k;
+    }
+
+    // 无筛选参数时查询全部知识（MockMvc 默认普通用户，仅返回 ACTIVE）
     @Test
     void getKnowledge_noParams_callsGetAll() throws Exception {
-        Knowledge knowledge = new Knowledge();
-        knowledge.setTitle("防骗指南");
-        when(knowledgeService.getAllKnowledge()).thenReturn(List.of(knowledge));
+        when(knowledgeService.getAllKnowledge()).thenReturn(List.of(buildActiveKnowledge("防骗指南")));
 
         mockMvc.perform(get("/api/knowledge"))
                 .andExpect(status().isOk())
@@ -75,10 +86,37 @@ class KnowledgeControllerTest {
         verify(knowledgeService).getAllKnowledge();
     }
 
+    // 管理员可看到全部状态
+    @Test
+    void getKnowledge_adminReturnsAllStatuses() throws Exception {
+        Knowledge pending = new Knowledge();
+        pending.setTitle("待审核");
+        pending.setStatus(KnowledgeStatus.PENDING_REVIEW.getCode());
+        when(knowledgeService.getAllKnowledge()).thenReturn(List.of(buildActiveKnowledge("已发布"), pending));
+
+        mockMvc.perform(get("/api/knowledge").requestAttr(AuthInterceptor.ROLE_ATTRIBUTE, Roles.ADMIN))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(2));
+    }
+
+    // 普通用户看不到非 ACTIVE 知识
+    @Test
+    void getKnowledge_hidesNonActiveFromNormalUser() throws Exception {
+        Knowledge pending = new Knowledge();
+        pending.setTitle("待审核");
+        pending.setStatus(KnowledgeStatus.PENDING_REVIEW.getCode());
+        when(knowledgeService.getAllKnowledge()).thenReturn(List.of(buildActiveKnowledge("已发布"), pending));
+
+        mockMvc.perform(get("/api/knowledge"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(1))
+                .andExpect(jsonPath("$.data[0].title").value("已发布"));
+    }
+
     // 带分类参数时按分类查询
     @Test
     void getKnowledge_withCategory_callsGetByCategory() throws Exception {
-        when(knowledgeService.getKnowledgeByCategory("诈骗类型")).thenReturn(List.of(new Knowledge()));
+        when(knowledgeService.getKnowledgeByCategory("诈骗类型")).thenReturn(List.of(buildActiveKnowledge("标题")));
 
         mockMvc.perform(get("/api/knowledge").param("category", "诈骗类型"))
                 .andExpect(status().isOk())
@@ -89,32 +127,43 @@ class KnowledgeControllerTest {
     // 带关键词参数时走关键词搜索（关键词优先于分类）
     @Test
     void getKnowledge_withKeyword_callsSearch() throws Exception {
-        when(knowledgeService.searchKnowledge("刷单")).thenReturn(List.of(new Knowledge()));
+        when(knowledgeService.searchKnowledge("刷单")).thenReturn(List.of(buildActiveKnowledge("标题")));
 
         mockMvc.perform(get("/api/knowledge").param("keyword", "刷单").param("category", "诈骗类型"))
                 .andExpect(status().isOk());
         verify(knowledgeService).searchKnowledge("刷单");
     }
 
-    // 按 ID 查询知识
+    // 按 ID 查询知识（普通用户看不到非 ACTIVE）
     @Test
     void getKnowledgeById_returnsKnowledge() throws Exception {
-        Knowledge knowledge = new Knowledge();
-        knowledge.setTitle("标题");
-        when(knowledgeService.getKnowledgeById(1L)).thenReturn(knowledge);
+        when(knowledgeService.getKnowledgeById(1L)).thenReturn(buildActiveKnowledge("标题"));
 
         mockMvc.perform(get("/api/knowledge/{id}", 1L))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.title").value("标题"));
     }
 
-    // service 抛出业务异常时，standalone 模式无异常处理器，异常向外抛出
+    // 普通用户请求非 ACTIVE 知识时返回 404
     @Test
-    void getKnowledgeById_serviceThrows_propagatesException() {
+    void getKnowledgeById_nonActiveReturns404ForNormalUser() throws Exception {
+        Knowledge pending = new Knowledge();
+        pending.setStatus(KnowledgeStatus.PENDING_REVIEW.getCode());
+        when(knowledgeService.getKnowledgeById(9L)).thenReturn(pending);
+
+        mockMvc.perform(get("/api/knowledge/{id}", 9L))
+                .andExpect(status().isNotFound());
+    }
+
+    // service 抛出业务异常时，经过全局异常处理器转为 HTTP 响应
+    @Test
+    void getKnowledgeById_serviceThrows_returns404() throws Exception {
         when(knowledgeService.getKnowledgeById(9L)).thenThrow(BusinessException.notFound("知识不存在"));
 
-        assertThrows(ServletException.class,
-                () -> mockMvc.perform(get("/api/knowledge/{id}", 9L)));
+        mockMvc.perform(get("/api/knowledge/{id}", 9L))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.success").value(false))
+                .andExpect(jsonPath("$.message").value("知识不存在"));
     }
 
     // 新增知识：请求体字段映射到实体并调用 service
@@ -362,18 +411,20 @@ class KnowledgeControllerTest {
 
     // ==================== 审核流程 ====================
 
-    // 提交审核：DTO 字段透传给 service
+    // 提交审核：请求体即使带 submitUserId 也会被忽略，以登录态为准
     @Test
-    void submitForAudit_mapsBodyAndCallsService() throws Exception {
+    void submitForAudit_usesSessionUserId() throws Exception {
         KnowledgeAudit audit = new KnowledgeAudit();
         audit.setAuditStatus("pending");
-        when(knowledgeService.submitForAudit(1L, "标题", "内容", "分类", 7L)).thenReturn(audit);
+        when(knowledgeService.submitForAudit(eq(1L), eq("标题"), eq("内容"), eq("分类"), eq(7L)))
+                .thenReturn(audit);
 
         mockMvc.perform(post("/api/knowledge/audit/submit")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
                                 "knowledgeId", 1, "title", "标题", "content", "内容",
-                                "category", "分类", "submitUserId", 7))))
+                                "category", "分类", "submitUserId", 999)))
+                        .requestAttr(AuthInterceptor.USER_ID_ATTRIBUTE, 7L))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.auditStatus").value("pending"));
         verify(knowledgeService).submitForAudit(1L, "标题", "内容", "分类", 7L);
@@ -389,7 +440,7 @@ class KnowledgeControllerTest {
                 .andExpect(jsonPath("$.data.length()").value(1));
     }
 
-    // 审核通过：审核人 ID 与意见透传
+    // 审核通过：从请求属性取 userId，不从参数
     @Test
     void approveAudit_callsService() throws Exception {
         KnowledgeAudit audit = new KnowledgeAudit();
@@ -397,7 +448,8 @@ class KnowledgeControllerTest {
         when(knowledgeService.approveAudit(1L, 8L, "同意")).thenReturn(audit);
 
         mockMvc.perform(post("/api/knowledge/audit/{auditId}/approve", 1L)
-                        .param("auditUserId", "8").param("comment", "同意"))
+                        .param("comment", "同意")
+                        .requestAttr(AuthInterceptor.USER_ID_ATTRIBUTE, 8L))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.auditStatus").value("approved"));
         verify(knowledgeService).approveAudit(1L, 8L, "同意");
@@ -411,16 +463,10 @@ class KnowledgeControllerTest {
         when(knowledgeService.rejectAudit(1L, 8L, "内容不准确")).thenReturn(audit);
 
         mockMvc.perform(post("/api/knowledge/audit/{auditId}/reject", 1L)
-                        .param("auditUserId", "8").param("comment", "内容不准确"))
+                        .param("comment", "内容不准确")
+                        .requestAttr(AuthInterceptor.USER_ID_ATTRIBUTE, 8L))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.auditStatus").value("rejected"));
         verify(knowledgeService).rejectAudit(1L, 8L, "内容不准确");
-    }
-
-    // 审核通过缺少必填 auditUserId 参数时返回 400
-    @Test
-    void approveAudit_missingAuditUserId_returns400() throws Exception {
-        mockMvc.perform(post("/api/knowledge/audit/{auditId}/approve", 1L))
-                .andExpect(status().isBadRequest());
     }
 }

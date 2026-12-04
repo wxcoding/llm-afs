@@ -704,7 +704,7 @@ public class KnowledgeService {
      *
      * <p>支持两种场景：
      * 1. 新增知识：knowledgeId为null，创建新的知识条目并提交审核
-     * 2. 修改知识：knowledgeId不为null，更新现有知识状态为待审核
+     * 2. 修改知识：knowledgeId不为null，只创建审核记录，不改动原记录（审批通过时才写入）
      *
      * @param knowledgeId 知识条目ID（新增时为null）
      * @param title 知识标题
@@ -715,20 +715,12 @@ public class KnowledgeService {
      */
     @Transactional
     public KnowledgeAudit submitForAudit(Long knowledgeId, String title, String content, String category, Long submitUserId) {
-        Knowledge knowledge;
-
         if (knowledgeId != null) {
-            // 更新已有知识，设置状态为待审核
-            knowledge = knowledgeMapper.selectById(knowledgeId);
-            if (knowledge != null) {
-                knowledge.setStatus(KnowledgeStatus.PENDING_REVIEW.getCode());
-                knowledge.setVectorStatus(VectorStatus.PENDING.getCode());
-                knowledgeMapper.updateById(knowledge);
-                ragIngestionService.deleteKnowledgeDocument(knowledgeId);
-            }
+            // 已有知识：只读取存在性（缺失时仍创建审核记录，便于后续补录），不改动原记录状态与索引
+            knowledgeMapper.selectById(knowledgeId);
         } else {
             // 新增知识，直接创建待审核状态的记录
-            knowledge = new Knowledge();
+            Knowledge knowledge = new Knowledge();
             knowledge.setTitle(title);
             knowledge.setContent(content);
             knowledge.setCategory(category);
@@ -778,45 +770,49 @@ public class KnowledgeService {
     @Transactional
     public KnowledgeAudit approveAudit(Long auditId, Long auditUserId, String comment) {
         KnowledgeAudit audit = auditMapper.selectById(auditId);
+        if (audit == null) {
+            throw BusinessException.notFound("审核记录不存在");
+        }
+        if (!"pending".equals(audit.getAuditStatus())) {
+            throw BusinessException.badRequest("审核记录已处理");
+        }
 
-        if (audit != null) {
-            // 更新审核记录状态
-            audit.setAuditStatus("approved");
-            audit.setAuditUserId(auditUserId);
-            audit.setAuditComment(comment);
-            audit.setAuditTime(LocalDateTime.now());
+        // 更新审核记录状态
+        audit.setAuditStatus("approved");
+        audit.setAuditUserId(auditUserId);
+        audit.setAuditComment(comment);
+        audit.setAuditTime(LocalDateTime.now());
+        auditMapper.updateById(audit);
+
+        if (audit.getKnowledgeId() != null) {
+            // 更新现有知识状态为已发布
+            Knowledge knowledge = new Knowledge();
+            knowledge.setId(audit.getKnowledgeId());
+            knowledge.setTitle(audit.getTitle());
+            knowledge.setContent(audit.getContent());
+            knowledge.setCategory(audit.getCategory());
+            knowledge.setStatus(KnowledgeStatus.ACTIVE.getCode());
+            knowledgeMapper.updateById(knowledge);
+
+            // 事务提交后再派发异步入库任务，避免消费者回读到未提交的旧内容
+            dispatchAfterCommit(audit.getKnowledgeId());
+        } else {
+            // 新增知识（审核通过后创建正式记录）
+            Knowledge knowledge = new Knowledge();
+            knowledge.setTitle(audit.getTitle());
+            knowledge.setContent(audit.getContent());
+            knowledge.setCategory(audit.getCategory());
+            knowledge.setStatus(KnowledgeStatus.ACTIVE.getCode());
+            knowledge.setCreateTime(LocalDateTime.now());
+            knowledge.setUpdateTime(LocalDateTime.now());
+            knowledgeMapper.insert(knowledge);
+
+            // 更新审核记录关联的知识ID
+            audit.setKnowledgeId(knowledge.getId());
             auditMapper.updateById(audit);
 
-            if (audit.getKnowledgeId() != null) {
-                // 更新现有知识状态为已发布
-                Knowledge knowledge = new Knowledge();
-                knowledge.setId(audit.getKnowledgeId());
-                knowledge.setTitle(audit.getTitle());
-                knowledge.setContent(audit.getContent());
-                knowledge.setCategory(audit.getCategory());
-                knowledge.setStatus(KnowledgeStatus.ACTIVE.getCode());
-                knowledgeMapper.updateById(knowledge);
-
-                // 事务提交后再派发异步入库任务，避免消费者回读到未提交的旧内容
-                dispatchAfterCommit(audit.getKnowledgeId());
-            } else {
-                // 新增知识（审核通过后创建正式记录）
-                Knowledge knowledge = new Knowledge();
-                knowledge.setTitle(audit.getTitle());
-                knowledge.setContent(audit.getContent());
-                knowledge.setCategory(audit.getCategory());
-                knowledge.setStatus(KnowledgeStatus.ACTIVE.getCode());
-                knowledge.setCreateTime(LocalDateTime.now());
-                knowledge.setUpdateTime(LocalDateTime.now());
-                knowledgeMapper.insert(knowledge);
-
-                // 更新审核记录关联的知识ID
-                audit.setKnowledgeId(knowledge.getId());
-                auditMapper.updateById(audit);
-
-                // 事务提交后再派发异步入库任务，避免消费者回读到未提交的旧内容
-                dispatchAfterCommit(knowledge.getId());
-            }
+            // 事务提交后再派发异步入库任务，避免消费者回读到未提交的旧内容
+            dispatchAfterCommit(knowledge.getId());
         }
         return audit;
     }
@@ -826,7 +822,7 @@ public class KnowledgeService {
      *
      * <p>拒绝后的操作：
      * 1. 更新审核记录状态为已拒绝
-     * 2. 如果是修改已有知识，更新知识状态为已拒绝
+     * 2. 如果关联知识当前为 PENDING_REVIEW，才置 REJECTED 并清除索引；其他状态（如 ACTIVE）保持不动
      *
      * @param auditId 审核记录ID
      * @param auditUserId 审核人ID
@@ -836,24 +832,28 @@ public class KnowledgeService {
     @Transactional
     public KnowledgeAudit rejectAudit(Long auditId, Long auditUserId, String comment) {
         KnowledgeAudit audit = auditMapper.selectById(auditId);
+        if (audit == null) {
+            throw BusinessException.notFound("审核记录不存在");
+        }
+        if (!"pending".equals(audit.getAuditStatus())) {
+            throw BusinessException.badRequest("审核记录已处理");
+        }
 
-        if (audit != null) {
-            // 更新审核记录状态
-            audit.setAuditStatus("rejected");
-            audit.setAuditUserId(auditUserId);
-            audit.setAuditComment(comment);
-            audit.setAuditTime(LocalDateTime.now());
-            auditMapper.updateById(audit);
+        // 更新审核记录状态
+        audit.setAuditStatus("rejected");
+        audit.setAuditUserId(auditUserId);
+        audit.setAuditComment(comment);
+        audit.setAuditTime(LocalDateTime.now());
+        auditMapper.updateById(audit);
 
-            // 更新知识状态为已拒绝（仅针对已有知识）
-            if (audit.getKnowledgeId() != null) {
-                Knowledge knowledge = knowledgeMapper.selectById(audit.getKnowledgeId());
-                if (knowledge != null) {
-                    knowledge.setStatus(KnowledgeStatus.REJECTED.getCode());
-                    knowledge.setVectorStatus(VectorStatus.PENDING.getCode());
-                    knowledgeMapper.updateById(knowledge);
-                    ragIngestionService.deleteKnowledgeDocument(knowledge.getId());
-                }
+        // 仅当关联知识当前为 PENDING_REVIEW 时才改动，避免下架已发布内容
+        if (audit.getKnowledgeId() != null) {
+            Knowledge knowledge = knowledgeMapper.selectById(audit.getKnowledgeId());
+            if (knowledge != null && KnowledgeStatus.PENDING_REVIEW.getCode().equals(knowledge.getStatus())) {
+                knowledge.setStatus(KnowledgeStatus.REJECTED.getCode());
+                knowledge.setVectorStatus(VectorStatus.PENDING.getCode());
+                knowledgeMapper.updateById(knowledge);
+                ragIngestionService.deleteKnowledgeDocument(knowledge.getId());
             }
         }
         return audit;

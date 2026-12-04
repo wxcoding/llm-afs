@@ -23,7 +23,4 @@ public class AuditSubmitDTO {
 
     /** 知识分类 */
     private String category;
-
-    /** 提交人用户 ID */
-    private Long submitUserId;
 }
