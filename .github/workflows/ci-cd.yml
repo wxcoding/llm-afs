@@ -41,6 +41,7 @@ jobs:
     name: 构建应用
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    if: github.event_name != 'workflow_dispatch' || !inputs.skip_build
     steps:
       - name: 检出代码
         uses: actions/checkout@v4
@@ -154,11 +155,18 @@ jobs:
   # ==================== 部署到服务器 ====================
   deploy:
     name: 部署到生产服务器
-    needs: docker-build
+    needs: [build, docker-build]
     runs-on: ubuntu-latest
     timeout-minutes: 50
-    # 需要目标服务器，手动触发并勾选 deploy 时才执行
-    if: github.event_name == 'workflow_dispatch' && inputs.deploy
+    # 勾选 skip_build 时复用 ACR 中当前 HEAD 的镜像；否则要求本次构建与推送成功
+    if: >-
+      always() &&
+      github.event_name == 'workflow_dispatch' &&
+      inputs.deploy &&
+      (
+        (needs.build.result == 'success' && needs.docker-build.result == 'success') ||
+        (inputs.skip_build && needs.build.result == 'skipped' && needs.docker-build.result == 'skipped')
+      )
     environment: production
     env:
       # 服务器从 ACR VPC 内网拉镜像（同 region 不限速、不占公网带宽、免流量费）；
