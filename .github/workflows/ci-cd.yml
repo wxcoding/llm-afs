@@ -159,13 +159,31 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 50
     # 勾选 skip_build 时复用 ACR 中当前 HEAD 的镜像；否则要求本次构建与推送成功
+    # 手动部署条件（启用后，勾选 skip_build 会跳过构建/测试，但仍部署 ACR 中当前 HEAD 的镜像）：
+    # if: >-
+    #   always() &&
+    #   github.event_name == 'workflow_dispatch' &&
+    #   inputs.deploy &&
+    #   (
+    #     (needs.build.result == 'success' && needs.docker-build.result == 'success') ||
+    #     (inputs.skip_build && needs.build.result == 'skipped' && needs.docker-build.result == 'skipped')
+    #   )
     if: >-
       always() &&
-      github.event_name == 'workflow_dispatch' &&
-      inputs.deploy &&
       (
-        (needs.build.result == 'success' && needs.docker-build.result == 'success') ||
-        (inputs.skip_build && needs.build.result == 'skipped' && needs.docker-build.result == 'skipped')
+        (
+          github.event_name == 'push' &&
+          needs.build.result == 'success' &&
+          needs.docker-build.result == 'success'
+        ) ||
+        (
+          github.event_name == 'workflow_dispatch' &&
+          inputs.deploy &&
+          (
+            (needs.build.result == 'success' && needs.docker-build.result == 'success') ||
+            (inputs.skip_build && needs.build.result == 'skipped' && needs.docker-build.result == 'skipped')
+          )
+        )
       )
     environment: production
     env:
@@ -305,7 +323,7 @@ jobs:
     needs: deploy
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    if: always() && github.event_name == 'workflow_dispatch' && inputs.deploy
+    if: always() && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.deploy))
     steps:
       - name: 输出部署结果
         run: |
