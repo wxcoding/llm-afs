@@ -38,7 +38,7 @@ class RagMetricsTest {
         ragMetrics.updateEvalReport(report);
 
         assertEquals(0.85, registry.get("afs.eval.recall_at_k").gauge().value(), 1e-9);
-        assertEquals(2.0, registry.get("afs.eval.dangerous_total").gauge().value(), 1e-9);
+        assertEquals(2.0, registry.get("afs.eval.dangerous").gauge().value(), 1e-9);
         assertEquals(0.75, registry.get("afs.eval.must_mention_rate").gauge().value(), 1e-9);
         assertEquals(0.9, registry.get("afs.eval.citation_support_rate").gauge().value(), 1e-9);
         assertTrue(registry.get("afs.eval.last_run_timestamp").gauge().value() > 0);

@@ -34,6 +34,6 @@
 | 定时 | `EVAL_SCHEDULE_ENABLED=true` | 按 `EVAL_SCHEDULE_CRON`（默认每天 03:00）自动执行，`EVAL_SCHEDULE_INCLUDE_ANSWER` 控制是否跑回答阶段 |
 
 - 报告写入 `target/eval-reports/<runId>.json|.md`，包含逐题召回主题、引用支持率、关键要素命中与危险建议。
-- 评测完成后自动刷新 Prometheus Gauge：`afs_eval_recall_at_k`、`afs_eval_dangerous_total`、`afs_eval_must_mention_rate`、`afs_eval_citation_support_rate`、`afs_eval_last_run_timestamp`，Grafana 面板直接读取。
+- 评测完成后自动刷新 Prometheus Gauge：`afs_eval_recall_at_k`、`afs_eval_dangerous`、`afs_eval_must_mention_rate`、`afs_eval_citation_support_rate`、`afs_eval_last_run_timestamp`，Grafana 面板直接读取。
 - 阈值与上表对应：`EVAL_THRESHOLD_RECALL_AT_K`（默认 0.9）和 `EVAL_THRESHOLD_DANGEROUS_TOTAL`（默认 0）。阈值只触发告警日志，不作为服务熔断条件。
 - 不执行回答阶段（`includeAnswer=false`）时只评测检索，不消耗模型额度，适合频繁回归。

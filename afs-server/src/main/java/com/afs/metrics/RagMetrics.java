@@ -109,7 +109,7 @@ public class RagMetrics {
                         value -> value.get() == null ? 0.0 : value.get())
                 .description("最近一次完成的 RAG 评测的 Top-K 主题召回率")
                 .register(registry);
-        Gauge.builder("afs.eval.dangerous_total", evalDangerousTotal,
+        Gauge.builder("afs.eval.dangerous", evalDangerousTotal,
                         value -> value.get() == null ? 0.0 : value.get())
                 .description("最近一次完成的 RAG 评测检出的危险建议数")
                 .register(registry);
