@@ -1,6 +1,6 @@
 # 智能反诈系统
 
-面向反诈知识问答的 RAG 系统。以知识库与诈骗案例为可信数据源，通过混合检索 + ReRank 精排为通义千问组装上下文，回答附带来源引用并支持流式多轮对话。
+基于 Spring Boot 与 Spring AI 的反诈平台，提供可溯源 RAG 问答与工具调用式深度研判 Agent。
 
 ![Java 17](https://img.shields.io/badge/Java-17-007396?logo=openjdk&logoColor=white)
 ![Spring Boot 3.4](https://img.shields.io/badge/Spring%20Boot-3.4-6DB33F?logo=springboot&logoColor=white)
@@ -16,14 +16,34 @@
 
 ## 设计与取舍
 
-- **混合检索而非纯向量**：短词和专有名词在向量空间区分度低，纯向量召回对精确关键词的命中不稳定；pgvector 与 PostgreSQL 全文并行召回，RRF 融合后可选 ReRank 精排；任一路超时或失败降级为单通道，不阻断主流程。
-- **可溯源引用与一致性**：仅展示重排分数达标的片段，分数归一化到 0~1；模型降级时同步清空来源，保证历史回放与首次渲染一致。
-- **全链路兜底**：向量检索超时 → 仅全文召回；检索整体失败 → 纯向量；RAG 失败 → 纯对话；AI 异常 → 差异化错误提示。
-- **异步入库状态机**：`PENDING → PROCESSING → SUCCESS/FAILED` 全程可追溯，Embedding 接口并发限流下线程池使用 CallerRunsPolicy 背压，服务重启自动恢复中断任务。
-- **长会话上下文压缩**：未摘要消息超过 14 条时，把较早对话压缩为不超过 600 字的滚动摘要，仅保留最近 10 条完整消息，避免提示词随会话无限膨胀。
-- **深度研判 Agent**：独立的 agent 会话模式，模型自主选择知识检索、案例检索、风险评估、报告模板四类工具，最多 3 轮；工具或模型异常时降级为检索摘要，不影响快速问答链路。
-- **安全与工程化**：JWT + Redis 黑名单可吊销令牌，登录失败计数锁定，会话逐条校验归属防止水平越权；50+ 测试类、400+ 单测，CI 每次 push 执行构建、测试与镜像推送。
-- **可观测与回归**：首字/回答耗时、降级、检索与重排失败等指标经 Actuator 暴露；RAG 离线评测（召回率、危险建议数）可手动或定时执行，并同步到 Grafana 面板。
+- **混合检索与引用**：pgvector 与 PostgreSQL 全文并行召回，经 RRF 融合和可选 ReRank 精排；回答保留来源引用，单路检索故障时降级运行。
+- **Agent 工具编排**：独立会话模式；先用确定性规则评估风险，再按需检索知识和案例，会话归属校验避免越权。
+- **异步索引恢复**：向量入库状态可追踪；并发限流下提供线程池背压，服务重启后恢复中断任务。
+- **上下文与容错**：长会话滚动摘要控制上下文；检索或模型异常时逐级降级，尽可能保留可用回答。
+- **安全与可观测**：JWT 黑名单、登录限流和会话权限校验；Actuator 指标、RAG 离线评测与 Grafana 看板支持回归和运维。
+
+## 界面预览
+
+<details>
+<summary>展开查看登录、首页、问答、深度研判、知识库、审核和案例页面</summary>
+
+| 登录 | 首页 |
+| :---: | :---: |
+| ![登录页](docs/images/login.png) | ![首页看板](docs/images/dashboard.png) |
+
+| 智能问答 | 深度研判 Agent |
+| :---: | :---: |
+| ![智能问答与引用来源](docs/images/chat-citations.png) | ![深度研判 Agent](docs/images/agent.png) |
+
+| 知识库 | 知识审核 |
+| :---: | :---: |
+| ![知识库管理](docs/images/knowledge.png) | ![知识审核](docs/images/audit.png) |
+
+| 案例分析 |
+| :---: |
+| ![案例分析](docs/images/cases.png) |
+
+</details>
 
 ## 快速开始
 
@@ -37,34 +57,22 @@ docker compose up -d --build
 
 访问 <http://localhost:3000>，默认管理员账号 `admin`，密码 `admin123`（Flyway 迁移脚本 V16 初始化）。
 
-> 默认使用百炼官方兼容接口，Chat、Embedding、ReRank 模型需先在百炼控制台开通并配置正确名称。服务器部署与运维见 [deployment.md](deployment.md)。
+> 默认使用百炼官方兼容接口；Chat、Embedding、ReRank 模型需先在百炼控制台开通并配置。服务器部署与运维见 [deployment.md](deployment.md)。
 
 ## 本地开发
 
-后端依赖：JDK 17+、Maven 3.8+；先 `docker compose up -d postgres redis` 启动数据库与缓存，再 `cd afs-server && mvn spring-boot:run`。
+- **后端**：JDK 17+、Maven 3.8+；先运行 `docker compose up -d postgres redis`，再执行 `cd afs-server && mvn spring-boot:run`。
+- **前端**：Node.js 22+、pnpm 11.1.3；执行 `cd afs-web && pnpm install && pnpm dev`。
+- 后端接口文档：<http://localhost:8080/swagger-ui.html>（生产环境默认关闭）。
 
-前端依赖：Node.js 22+、pnpm 11.1.3；`cd afs-web && pnpm install && pnpm dev`。
+## 测试与验证
 
-后端启动后接口文档位于 <http://localhost:8080/swagger-ui.html>（生产默认关闭）。
+```bash
+(cd afs-server && mvn test)
+(cd afs-web && pnpm exec vitest run)
+```
 
-## 界面预览
-
-<details>
-<summary>展开查看全部页面（智能问答 / 登录 / 看板 / 知识库 / 案例）</summary>
-
-| 智能问答（附引用来源） | 登录页 |
-| :---: | :---: |
-| ![智能问答](docs/images/chat-citations.png) | ![登录页](docs/images/login.png) |
-
-| 首页看板 | 智能问答欢迎页 |
-| :---: | :---: |
-| ![首页看板](docs/images/dashboard.png) | ![智能问答欢迎](docs/images/chat-welcome.png) |
-
-| 知识库管理 | 案例分析 |
-| :---: | :---: |
-| ![知识库管理](docs/images/knowledge.png) | ![案例分析](docs/images/cases.png) |
-
-</details>
+最近一次验证：后端 **452 项（451 执行、0 失败、1 跳过）**，前端 **53 项通过**。后端跳过项是数据库迁移集成测试；无 Docker 环境时不会验证真实 PostgreSQL/pgvector 迁移链路。
 
 ## 监控与评测
 
@@ -79,7 +87,7 @@ docker compose up -d --build
 
 - 演示环境为单机 Docker Compose 部署，低配机偶发不可用。
 - 问答效果依赖阿里云百炼侧模型的开通状态与账户额度。
-- 测试以 Mockito 单元测试为主，未包含依赖真实外部服务的集成测试。
+- 自动化测试以单元测试为主，尚未覆盖真实外部模型服务的端到端集成。
 
 ## 更多文档
 
