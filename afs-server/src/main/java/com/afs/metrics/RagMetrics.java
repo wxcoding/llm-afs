@@ -8,6 +8,7 @@ import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
 import org.springframework.stereotype.Component;
 
+import java.time.Duration;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
@@ -87,16 +88,30 @@ public class RagMetrics {
         this.chatFirstToken = Timer.builder("afs.chat.first_token")
                 .description("从发起模型请求到首个有效内容块的耗时")
                 .publishPercentileHistogram()
+                // 慢模型首字常达数十秒，扩展 SLA 桶避免 P95 被默认 30s 上界截断
+                .serviceLevelObjectives(
+                        Duration.ofSeconds(1), Duration.ofSeconds(3), Duration.ofSeconds(5),
+                        Duration.ofSeconds(10), Duration.ofSeconds(20), Duration.ofSeconds(30),
+                        Duration.ofSeconds(60), Duration.ofSeconds(120))
                 .register(registry);
         this.chatDurationSuccess = Timer.builder("afs.chat.duration")
                 .description("单次聊天回答的总耗时")
                 .tag("result", "success")
                 .publishPercentileHistogram()
+                // 回答耗时同样会超过默认 30s 上界，扩展 SLA 桶避免 P95 被截断
+                .serviceLevelObjectives(
+                        Duration.ofSeconds(1), Duration.ofSeconds(3), Duration.ofSeconds(5),
+                        Duration.ofSeconds(10), Duration.ofSeconds(20), Duration.ofSeconds(30),
+                        Duration.ofSeconds(60), Duration.ofSeconds(120))
                 .register(registry);
         this.chatDurationDegraded = Timer.builder("afs.chat.duration")
                 .description("单次聊天回答的总耗时")
                 .tag("result", "degraded")
                 .publishPercentileHistogram()
+                .serviceLevelObjectives(
+                        Duration.ofSeconds(1), Duration.ofSeconds(3), Duration.ofSeconds(5),
+                        Duration.ofSeconds(10), Duration.ofSeconds(20), Duration.ofSeconds(30),
+                        Duration.ofSeconds(60), Duration.ofSeconds(120))
                 .register(registry);
         this.ragResults = DistributionSummary.builder("afs.rag.results")
                 .description("单次检索返回的文档条数")
