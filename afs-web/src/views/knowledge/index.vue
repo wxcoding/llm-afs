@@ -186,8 +186,44 @@ const currentPage = ref(1)
 const pageSize = ref(10)
 const pageData = ref({ list: [], total: 0 })
 
+// URL 持久化：mounted 前 restoreFromUrl 会改 ref，watch 需跳过
+const initializing = ref(true)
+
 const route = useRoute()
 const router = useRouter()
+
+// 将分页、筛选条件同步到 URL query（replace 模式，避免历史栈膨胀）
+// 保留已有的问答来源跳转参数 id 不清除
+const syncUrl = () => {
+  const q = {
+    ...(route.query.id ? { id: route.query.id } : {}),
+    pageNum: String(currentPage.value),
+    pageSize: String(pageSize.value)
+  }
+  if (searchKeyword.value?.trim()) q.keyword = searchKeyword.value.trim()
+  if (selectedCategory.value) q.category = selectedCategory.value
+  if (statusFilter.value) q.status = statusFilter.value
+  if (searchMode.value) q.searchMode = searchMode.value
+
+  // 只在 URL 变化时才 replace，避免无意义的 history push
+  const cur = route.query
+  const keys = Object.keys(q).concat(Object.keys(cur)).filter((v, i, a) => a.indexOf(v) === i)
+  const changed = keys.some(k => String(cur[k] ?? '') !== String(q[k] ?? ''))
+  if (!changed) return
+
+  router.replace({ path: '/knowledge', query: q })
+}
+
+// 从 URL query 恢复分页 + 筛选，mounted 时先于 loadKnowledge 调用
+const restoreFromUrl = () => {
+  const q = route.query
+  if (q.pageNum) currentPage.value = Math.max(1, Number(q.pageNum) || 1)
+  if (q.pageSize) pageSize.value = Math.max(1, Math.min(100, Number(q.pageSize) || 10))
+  if (q.keyword && typeof searchKeyword.value !== 'undefined') searchKeyword.value = String(q.keyword)
+  if (q.category) selectedCategory.value = String(q.category)
+  if (q.status) statusFilter.value = String(q.status)
+  if (q.searchMode && typeof searchMode.value !== 'undefined') searchMode.value = String(q.searchMode)
+}
 
 // 从问答来源卡片跳转进来时，展开并定位到对应知识条目
 const openKnowledgeFromQuery = async () => {
@@ -276,6 +312,7 @@ const loadKnowledge = async () => {
 const handlePageChange = (page) => {
   currentPage.value = page
   loadKnowledge()
+  syncUrl()
 }
 
 // 新增/编辑/删除后刷新当前页；若当前页空了则回退一页
@@ -335,8 +372,11 @@ const {
 // 筛选条件变化 → 回第一页重新加载
 // 注意：必须在 useSemanticSearch 解构之后，否则 TDZ 导致 ReferenceError
 watch([searchKeyword, selectedCategory, statusFilter, searchMode], () => {
+  // restoreFromUrl 会改这些 ref，initializing 期间跳过，mounted 末尾手动 load + sync
+  if (initializing.value) return
   currentPage.value = 1
   loadKnowledge()
+  syncUrl()
 })
 
 const toggleExpand = (id) => {
@@ -490,11 +530,15 @@ const getStatusText = (status) => {
 
 onMounted(async () => {
   initDicts()
+  // 先从 URL 恢复分页 + 筛选，再加载；initializing 期间 watch 跳过
+  restoreFromUrl()
+  initializing.value = false
   try {
     await loadKnowledge()
   } catch (e) {
     // 拦截器已统一提示错误
   }
+  syncUrl()
   openKnowledgeFromQuery()
 })
 </script>

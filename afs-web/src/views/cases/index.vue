@@ -329,6 +329,42 @@ const vectorStats = ref({ pending: 0, processing: 0, success: 0, failed: 0 })
 const currentPage = ref(1)
 const pageSize = ref(10)
 
+// URL 持久化：mounted 前 restoreFromUrl 会改 ref，watch 需跳过
+const initializing = ref(true)
+
+// 将分页、筛选条件同步到 URL query（replace 模式，避免历史栈膨胀）
+// 保留已有的问答来源跳转参数 id 不清除
+const syncUrl = () => {
+  const q = {
+    ...(route.query.id ? { id: route.query.id } : {}),
+    pageNum: String(currentPage.value),
+    pageSize: String(pageSize.value)
+  }
+  if (searchKeyword.value?.trim()) q.keyword = searchKeyword.value.trim()
+  if (selectedType.value) q.type = selectedType.value
+  if (statusFilter.value) q.status = statusFilter.value
+  if (searchMode.value) q.searchMode = searchMode.value
+
+  // 只在 URL 变化时才 replace，避免无意义的 history push
+  const cur = route.query
+  const keys = Object.keys(q).concat(Object.keys(cur)).filter((v, i, a) => a.indexOf(v) === i)
+  const changed = keys.some(k => String(cur[k] ?? '') !== String(q[k] ?? ''))
+  if (!changed) return
+
+  router.replace({ path: '/cases', query: q })
+}
+
+// 从 URL query 恢复分页 + 筛选，mounted 时先于 loadCases 调用
+const restoreFromUrl = () => {
+  const q = route.query
+  if (q.pageNum) currentPage.value = Math.max(1, Number(q.pageNum) || 1)
+  if (q.pageSize) pageSize.value = Math.max(1, Math.min(100, Number(q.pageSize) || 10))
+  if (q.keyword && typeof searchKeyword.value !== 'undefined') searchKeyword.value = String(q.keyword)
+  if (q.type) selectedType.value = String(q.type)
+  if (q.status) statusFilter.value = String(q.status)
+  if (q.searchMode && typeof searchMode.value !== 'undefined') searchMode.value = String(q.searchMode)
+}
+
 const statItems = [
   { key: 'pending', label: '待向量化', tagType: 'info' },
   { key: 'processing', label: '向量化中', tagType: 'warning' },
@@ -381,14 +417,18 @@ const {
 
 // 筛选条件变化 → 回第一页重新加载
 watch([searchKeyword, selectedType, statusFilter, searchMode], () => {
+  // restoreFromUrl 会改这些 ref，initializing 期间跳过，mounted 末尾手动 load + sync
+  if (initializing.value) return
   currentPage.value = 1
   loadCases()
+  syncUrl()
 })
 
 // 翻页 → 保持筛选条件，加载对应页
 const handlePageChange = (page) => {
   currentPage.value = page
   loadCases()
+  syncUrl()
 }
 
 // 新增/编辑/删除后刷新当前页；若当前页空了则回退一页
@@ -559,11 +599,15 @@ const handleDelete = async (id) => {
 }
 
 onMounted(async () => {
+  // 先从 URL 恢复分页 + 筛选，再加载；initializing 期间 watch 跳过
+  restoreFromUrl()
+  initializing.value = false
   try {
     await loadCases()
   } catch (e) {
     // 拦截器已统一提示错误
   }
+  syncUrl()
   openCaseFromQuery()
   loadVectorStats()
   if (isInProgress()) vectorPolling.start()
