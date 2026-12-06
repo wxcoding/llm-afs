@@ -53,7 +53,7 @@ spring:
       chat:
         options:
           model: ${AI_DASHSCOPE_MODEL:qwen4-max}
-          temperature: ${AI_TEMPERATURE:0.7}
+          temperature: ${AI_TEMPERATURE:1}
           max-tokens: 2000
       embedding:
         options:
