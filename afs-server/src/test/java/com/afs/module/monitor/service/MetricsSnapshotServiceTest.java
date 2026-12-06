@@ -96,6 +96,17 @@ class MetricsSnapshotServiceTest {
     }
 
     @Test
+    void degradeCountHasDataFollowsChatSamplesEvenWithoutCounter() {
+        // 有问答样本但无降级计数 Counter：降级次数视为有效数据 0，与降级率口径一致
+        Timer.builder("afs.chat.duration").tag("result", "success").register(registry).record(Duration.ofSeconds(1));
+
+        Map<?, ?> chat = snapshotChat();
+        assertEquals(true, chat.get("degradeRateHasData"));
+        assertEquals(true, chat.get("degradeCountHasData"));
+        assertEquals(0.0, (Double) chat.get("degradeCount"), 0.001);
+    }
+
+    @Test
     void hasDataIsTrueWithSamplesAndEvalTimeIsFormatted() {
         Timer.builder("afs.chat.first_token").register(registry).record(Duration.ofMillis(500));
         AtomicReference<Double> recall = new AtomicReference<>(0.933);

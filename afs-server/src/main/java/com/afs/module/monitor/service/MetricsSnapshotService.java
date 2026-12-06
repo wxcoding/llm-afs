@@ -53,7 +53,7 @@ public class MetricsSnapshotService {
         chat.put("degradeRate", degradeRate());
         chat.put("degradeRateHasData", timerHasSamples("afs.chat.duration"));
         chat.put("degradeCount", counterSum("afs.chat.degraded"));
-        chat.put("degradeCountHasData", counterRegistered("afs.chat.degraded"));
+        chat.put("degradeCountHasData", timerHasSamples("afs.chat.duration"));
         result.put("chat", chat);
 
         Map<String, Object> rag = new LinkedHashMap<>();
@@ -136,11 +136,6 @@ public class MetricsSnapshotService {
     private boolean timerHasSamplesWithTag(String name, String tagKey, String tagValue) {
         Timer timer = registry.find(name).tag(tagKey, tagValue).timer();
         return timer != null && timer.count() > 0;
-    }
-
-    /** Counter 是否已注册（值为 0 也算有效数据） */
-    private boolean counterRegistered(String name) {
-        return !registry.find(name).counters().isEmpty();
     }
 
     /** 评测指标是否有数据：最近一次评测时间戳大于 0 */

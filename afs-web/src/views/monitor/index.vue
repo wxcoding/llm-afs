@@ -23,7 +23,6 @@
       <span class="status-item">数据口径：<b>自启动以来累计</b></span>
       <span class="status-item">快照时间：<b>{{ collectedAt || '加载中…' }}</b></span>
       <span class="status-item">最近评测：<b>{{ evalFreshness || '暂无评测' }}</b></span>
-      <span class="status-item">指标来源：<b>应用实时采集</b></span>
     </div>
 
     <!-- 分区：RAG 评测（核心） -->
@@ -33,7 +32,19 @@
       </div>
       <div class="mix-grid">
         <div v-for="item in groups.eval" :key="item.label" class="mix-item" :class="'lv-' + item.level">
-          <div v-if="item.kind === 'ring'" class="ring-block">
+          <div v-if="item.level === 'unknown'" class="empty-block">
+            <span class="empty-mark"></span>
+            <div class="mix-label">{{ item.label }}</div>
+            <div class="mix-hint">待评测</div>
+          </div>
+          <div v-else-if="item.kind === 'ring' && item.value === 0" class="number-block">
+            <span class="mix-tag">EVAL</span>
+            <div class="number-value">0.0%</div>
+            <div class="mix-label">{{ item.label }}</div>
+            <div class="mix-hint">{{ item.hint }}</div>
+            <span class="mix-state">正常</span>
+          </div>
+          <div v-else-if="item.kind === 'ring'" class="ring-block">
             <div class="ring" :style="{ '--pct': item.ratio + '%' }"><span class="ring-value">{{ item.display }}</span></div>
             <div class="mix-label">{{ item.label }}</div>
             <div class="mix-hint">{{ item.hint }}</div>
@@ -56,13 +67,25 @@
       </div>
       <div class="mix-grid">
         <div v-for="item in groups.chat" :key="item.label" class="mix-item" :class="'lv-' + item.level">
-          <div v-if="item.kind === 'bar'" class="bar-block">
+          <div v-if="item.level === 'unknown'" class="empty-block">
+            <span class="empty-mark"></span>
+            <div class="mix-label">{{ item.label }}</div>
+            <div class="mix-hint">暂无数据</div>
+          </div>
+          <div v-else-if="item.kind === 'bar'" class="bar-block">
             <div class="bar-head">
               <span class="mix-label">{{ item.label }}</span>
               <span class="bar-value">{{ item.display }}</span>
             </div>
             <div class="bar-track"><span class="bar-fill" :style="{ width: barWidth(item) }"></span></div>
             <div class="mix-hint">{{ item.hint }}</div>
+          </div>
+          <div v-else-if="item.kind === 'ring' && item.value === 0" class="number-block">
+            <span class="mix-tag">CHAT</span>
+            <div class="number-value">0.0%</div>
+            <div class="mix-label">{{ item.label }}</div>
+            <div class="mix-hint">{{ item.hint }}</div>
+            <span class="mix-state">正常</span>
           </div>
           <div v-else-if="item.kind === 'ring'" class="ring-block">
             <div class="ring" :style="{ '--pct': item.ratio + '%' }"><span class="ring-value">{{ item.display }}</span></div>
@@ -87,13 +110,25 @@
       </div>
       <div class="mix-grid">
         <div v-for="item in groups.rag" :key="item.label" class="mix-item" :class="'lv-' + item.level">
-          <div v-if="item.kind === 'bar'" class="bar-block">
+          <div v-if="item.level === 'unknown'" class="empty-block">
+            <span class="empty-mark"></span>
+            <div class="mix-label">{{ item.label }}</div>
+            <div class="mix-hint">暂无数据</div>
+          </div>
+          <div v-else-if="item.kind === 'bar'" class="bar-block">
             <div class="bar-head">
               <span class="mix-label">{{ item.label }}</span>
               <span class="bar-value">{{ item.display }}</span>
             </div>
             <div class="bar-track"><span class="bar-fill" :style="{ width: barWidth(item) }"></span></div>
             <div class="mix-hint">{{ item.hint }}</div>
+          </div>
+          <div v-else-if="item.kind === 'ring' && item.value === 0" class="number-block">
+            <span class="mix-tag">RAG</span>
+            <div class="number-value">0.0%</div>
+            <div class="mix-label">{{ item.label }}</div>
+            <div class="mix-hint">{{ item.hint }}</div>
+            <span class="mix-state">正常</span>
           </div>
           <div v-else class="ring-block">
             <div class="ring" :style="{ '--pct': item.ratio + '%' }"><span class="ring-value">{{ item.display }}</span></div>
@@ -111,13 +146,25 @@
       </div>
       <div class="mix-grid">
         <div v-for="item in groups.agent" :key="item.label" class="mix-item" :class="'lv-' + item.level">
-          <div v-if="item.kind === 'bar'" class="bar-block">
+          <div v-if="item.level === 'unknown'" class="empty-block">
+            <span class="empty-mark"></span>
+            <div class="mix-label">{{ item.label }}</div>
+            <div class="mix-hint">暂无数据</div>
+          </div>
+          <div v-else-if="item.kind === 'bar'" class="bar-block">
             <div class="bar-head">
               <span class="mix-label">{{ item.label }}</span>
               <span class="bar-value">{{ item.display }}</span>
             </div>
             <div class="bar-track"><span class="bar-fill" :style="{ width: barWidth(item) }"></span></div>
             <div class="mix-hint">{{ item.hint }}</div>
+          </div>
+          <div v-else-if="item.kind === 'ring' && item.value === 0" class="number-block">
+            <span class="mix-tag">AGENT</span>
+            <div class="number-value">0.0%</div>
+            <div class="mix-label">{{ item.label }}</div>
+            <div class="mix-hint">{{ item.hint }}</div>
+            <span class="mix-state">正常</span>
           </div>
           <div v-else class="ring-block">
             <div class="ring" :style="{ '--pct': item.ratio + '%' }"><span class="ring-value">{{ item.display }}</span></div>
@@ -164,12 +211,24 @@ const fmtPct = value => `${pct(value).toFixed(1)}%`
 const fmtSec = value => `${(Number(value) || 0).toFixed(1)}s`
 const fmtCount = value => `${(Number(value) || 0).toFixed(0)}`
 
+// 横条映射：正常区间也保留可见绿条，超过优秀线后按比例增长至告警线满格
+const barRatio = (value, okLine, warnLine) => {
+  const v = Number(value) || 0
+  if (v <= 0) return 0
+  if (v <= okLine) return Math.round(18 + (v / okLine) * 12)
+  return Math.min(100, Math.round(30 + ((v - okLine) / (warnLine - okLine || 1)) * 70))
+}
+
 // kind: ring=圆环(比率), bar=横向仪表(耗时), number=大数字(计数)
 const makeItem = (label, value, display, hint, okLine, warnLine, higherIsBetter, raw, kind, hasData = true) => ({
   label, value, display: hasData ? display : '—', hint, kind, hasData,
   level: levelOf(value, okLine, warnLine, higherIsBetter, hasData),
-  ratio: hasData ? Math.max(0, Math.min(100,
-    higherIsBetter ? pct(value) : (warnLine ? (value / (warnLine * 2)) * 100 : 0))) : 0,
+  ratio: hasData
+    ? (kind === 'bar'
+        ? barRatio(value, okLine, warnLine)
+        : Math.max(0, Math.min(100,
+            higherIsBetter ? pct(value) : (warnLine ? (value / (warnLine * 2)) * 100 : 0))))
+    : 0,
   raw
 })
 
@@ -387,6 +446,17 @@ onUnmounted(() => {
   position: relative; z-index: 1; font-size: 15px; font-weight: 700;
   font-variant-numeric: tabular-nums; color: var(--el-text-color-primary);
 }
+
+/* 无数据轻量占位：不画空环，降低高度 */
+.empty-block {
+  display: flex; flex-direction: column; align-items: flex-start;
+  padding-top: 12px;
+}
+.empty-mark {
+  display: block; width: 28px; height: 2px; margin-bottom: 14px;
+  border-radius: 2px; background: var(--el-border-color);
+}
+.lv-unknown.mix-item { min-height: 96px; }
 
 /* 大数字（计数） */
 .number-block { display: flex; flex-direction: column; align-items: flex-start; }
