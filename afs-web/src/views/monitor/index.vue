@@ -35,7 +35,8 @@
           <div v-if="item.level === 'unknown'" class="empty-block">
             <span class="empty-mark"></span>
             <div class="mix-label">{{ item.label }}</div>
-            <div class="mix-hint">待评测</div>
+            <div class="mix-hint">{{ item.hint }}</div>
+            <span class="mix-state">待评测</span>
           </div>
           <div v-else-if="item.kind === 'ring' && item.value === 0" class="number-block">
             <span class="mix-tag">EVAL</span>
@@ -70,7 +71,8 @@
           <div v-if="item.level === 'unknown'" class="empty-block">
             <span class="empty-mark"></span>
             <div class="mix-label">{{ item.label }}</div>
-            <div class="mix-hint">暂无数据</div>
+            <div class="mix-hint">{{ item.hint }}</div>
+            <span class="mix-state">暂无数据</span>
           </div>
           <div v-else-if="item.kind === 'bar'" class="bar-block">
             <div class="bar-head">
@@ -113,7 +115,8 @@
           <div v-if="item.level === 'unknown'" class="empty-block">
             <span class="empty-mark"></span>
             <div class="mix-label">{{ item.label }}</div>
-            <div class="mix-hint">暂无数据</div>
+            <div class="mix-hint">{{ item.hint }}</div>
+            <span class="mix-state">暂无数据</span>
           </div>
           <div v-else-if="item.kind === 'bar'" class="bar-block">
             <div class="bar-head">
@@ -149,7 +152,8 @@
           <div v-if="item.level === 'unknown'" class="empty-block">
             <span class="empty-mark"></span>
             <div class="mix-label">{{ item.label }}</div>
-            <div class="mix-hint">暂无数据</div>
+            <div class="mix-hint">{{ item.hint }}</div>
+            <span class="mix-state">暂无数据</span>
           </div>
           <div v-else-if="item.kind === 'bar'" class="bar-block">
             <div class="bar-head">
