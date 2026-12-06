@@ -37,4 +37,15 @@ public class StatsController {
     public Result<Map<String, Object>> getStats() {
         return Result.success(statsService.getStats());
     }
+
+    /**
+     * 获取首页公开统计数据（不含用户总数，所有登录用户可访问）
+     *
+     * @return 知识、案例、会话、消息四类计数
+     */
+    @Operation(summary = "获取首页统计数据", description = "返回首页展示所需的业务数据量，不含用户数量")
+    @GetMapping("/public")
+    public Result<Map<String, Object>> getPublicStats() {
+        return Result.success(statsService.getPublicStats());
+    }
 }

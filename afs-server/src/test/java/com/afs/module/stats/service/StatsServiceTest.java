@@ -84,4 +84,22 @@ class StatsServiceTest {
         assertEquals(0L, stats.get("userCount"));
         assertEquals(5, stats.size());
     }
+
+    // 公开统计仅返回四类业务计数，不包含用户数，也不查询用户表
+    @Test
+    void getPublicStatsExcludesUserCount() {
+        when(knowledgeMapper.selectCount(isNull())).thenReturn(10L);
+        when(scamCaseMapper.selectCount(isNull())).thenReturn(20L);
+        when(chatSessionMapper.selectCount(isNull())).thenReturn(30L);
+        when(chatMessageMapper.selectCount(isNull())).thenReturn(40L);
+
+        Map<String, Object> stats = statsService.getPublicStats();
+
+        assertEquals(10L, stats.get("knowledgeCount"));
+        assertEquals(20L, stats.get("caseCount"));
+        assertEquals(30L, stats.get("sessionCount"));
+        assertEquals(40L, stats.get("messageCount"));
+        assertEquals(4, stats.size());
+        verify(userMapper, org.mockito.Mockito.never()).selectCount(isNull());
+    }
 }

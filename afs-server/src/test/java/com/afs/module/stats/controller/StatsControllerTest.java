@@ -55,4 +55,25 @@ class StatsControllerTest {
                 .andExpect(jsonPath("$.data.userCount").value(50));
         verify(statsService).getStats();
     }
+
+    // 公开统计接口不含用户数，普通用户可访问
+    @Test
+    void getPublicStatsReturnsBusinessCountsOnly() throws Exception {
+        Map<String, Object> stats = new HashMap<>();
+        stats.put("knowledgeCount", 10L);
+        stats.put("caseCount", 20L);
+        stats.put("sessionCount", 30L);
+        stats.put("messageCount", 40L);
+        when(statsService.getPublicStats()).thenReturn(stats);
+
+        mockMvc.perform(get("/api/stats/public"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.data.knowledgeCount").value(10))
+                .andExpect(jsonPath("$.data.caseCount").value(20))
+                .andExpect(jsonPath("$.data.sessionCount").value(30))
+                .andExpect(jsonPath("$.data.messageCount").value(40))
+                .andExpect(jsonPath("$.data.userCount").doesNotExist());
+        verify(statsService).getPublicStats();
+    }
 }

@@ -51,4 +51,18 @@ public class StatsService {
         result.put("userCount", userMapper.selectCount(null));
         return result;
     }
+
+    /**
+     * 公开统计：仅返回首页展示所需的业务数据量，不包含用户总数。
+     *
+     * @return 知识、案例、会话、消息四类计数
+     */
+    public Map<String, Object> getPublicStats() {
+        Map<String, Object> result = new HashMap<>();
+        result.put("knowledgeCount", knowledgeMapper.selectCount(null));
+        result.put("caseCount", scamCaseMapper.selectCount(null));
+        result.put("sessionCount", chatSessionMapper.selectCount(null));
+        result.put("messageCount", chatMessageMapper.selectCount(null));
+        return result;
+    }
 }

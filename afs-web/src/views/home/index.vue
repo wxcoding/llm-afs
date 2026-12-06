@@ -199,7 +199,7 @@ import { useRouter } from 'vue-router'
 import { Search, Promotion, ArrowRight, Reading, CircleCheck } from '@element-plus/icons-vue'
 import ShieldIcon from '@/components/common/ShieldIcon.vue'
 import { useUserStore } from '@/stores/user'
-import { getStats, getMetrics } from '@/api/stats'
+import { getPublicStats, getMetrics } from '@/api/stats'
 import { getAllCases } from '@/api/cases'
 import { getAllKnowledge } from '@/api/knowledge'
 import { getScamTypeColor } from '@/utils/scamTypes'
@@ -333,7 +333,7 @@ const gotoChat = q => {
 
 const loadData = async () => {
   const [statsRes, casesRes, knowledgeRes] = await Promise.allSettled([
-    getStats(),
+    getPublicStats(),
     getAllCases(),
     getAllKnowledge()
   ])
