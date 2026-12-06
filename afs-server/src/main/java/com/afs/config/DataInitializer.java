@@ -8,10 +8,10 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 /**
- * 数据初始化配置
+ * 启动数据补缺配置
  *
- * 应用启动后初始化诈骗案例与知识库数据，
- * 并同步到向量库；向量库同步失败仅记录警告，不影响应用启动。
+ * 预置数据由 Flyway V26 迁移脚本在数据库层插入，
+ * 本类仅负责在启动时补齐向量索引；向量库同步失败仅记录警告，不影响应用启动。
  *
  * @author guanwx
  */
@@ -20,7 +20,7 @@ import org.springframework.context.annotation.Configuration;
 public class DataInitializer {
 
     /**
-     * 启动时初始化默认数据并同步向量库
+     * 启动时检查并补齐向量索引
      *
      * @param scamCaseService 诈骗案例服务
      * @param knowledgeService 知识库服务
@@ -29,10 +29,7 @@ public class DataInitializer {
     @Bean
     public CommandLineRunner initData(ScamCaseService scamCaseService, KnowledgeService knowledgeService) {
         return args -> {
-            log.info("开始初始化默认数据...");
-            scamCaseService.initDefaultCases();
-            knowledgeService.initDefaultKnowledge();
-            log.info("默认数据初始化完成，开始检查向量索引...");
+            log.info("开始检查向量索引...");
             try {
                 int knowledgeDispatched = knowledgeService.syncPendingToVectorStore();
                 int scamCaseDispatched = scamCaseService.syncMissingToVectorStore();

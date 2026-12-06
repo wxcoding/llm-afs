@@ -159,25 +159,6 @@ class ScamCaseServiceTest {
         verify(scamCaseMapper).deleteById(3L);
     }
 
-    // 初始化默认案例：表为空时插入全部 7 条内置案例
-    @Test
-    void initDefaultCasesInsertsWhenTableEmpty() {
-        when(scamCaseMapper.selectCount(any())).thenReturn(0L);
-
-        scamCaseService.initDefaultCases();
-
-        verify(scamCaseMapper, times(7)).insert(any(ScamCase.class));
-    }
-
-    // 初始化默认案例：已有数据时不重复插入
-    @Test
-    void initDefaultCasesSkipsWhenTableNotEmpty() {
-        when(scamCaseMapper.selectCount(any())).thenReturn(3L);
-
-        scamCaseService.initDefaultCases();
-
-        verify(scamCaseMapper, never()).insert(any(ScamCase.class));
-    }
 
     // 增量同步：只派发未建立索引且有内容的案例，不清空已有索引
     @Test

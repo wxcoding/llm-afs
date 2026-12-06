@@ -260,25 +260,6 @@ class KnowledgeServiceCrudTest {
         assertEquals(HttpStatus.BAD_REQUEST, ex.getStatus());
     }
 
-    // 空库初始化默认知识：插入 7 条预置内容
-    @Test
-    void initDefaultKnowledge_emptyDb_insertsPresetKnowledge() {
-        when(knowledgeMapper.selectCount(any())).thenReturn(0L);
-
-        knowledgeService.initDefaultKnowledge();
-
-        verify(knowledgeMapper, times(7)).insert(any(Knowledge.class));
-    }
-
-    // 非空库跳过初始化
-    @Test
-    void initDefaultKnowledge_nonEmptyDb_skipsInsert() {
-        when(knowledgeMapper.selectCount(any())).thenReturn(3L);
-
-        knowledgeService.initDefaultKnowledge();
-
-        verify(knowledgeMapper, never()).insert(any(Knowledge.class));
-    }
 
     // 向量补缺：以 rag_chunk 为账本，只派发未索引、ACTIVE 且内容非空的条目
     @Test
