@@ -39,70 +39,34 @@
     </section>
 
     <!-- 指标条 -->
-    <section class="metric-strip">
-      <div v-for="item in metrics" :key="item.label" class="metric">
-        <div class="metric-value">{{ loaded ? item.value : '–' }}</div>
-        <div class="metric-label">{{ item.label }}</div>
+    <section class="metric-strip" :class="{ 'has-health': isAdmin }">
+      <div class="metric-group">
+        <div v-for="item in metrics" :key="item.label" class="metric">
+          <div class="metric-value">{{ loaded ? item.value : '–' }}</div>
+          <div class="metric-label">
+            <el-icon class="metric-icon"><component :is="item.icon" /></el-icon>
+            <span>{{ item.label }}</span>
+          </div>
+        </div>
+      </div>
+
+      <div v-if="isAdmin" class="health-block">
+        <div class="health-status" :class="healthLevel" @click="router.push('/monitor')">
+          <span class="health-dot"></span>
+          <span class="health-text">{{ healthText }}</span>
+          <el-icon class="health-arrow"><ArrowRight /></el-icon>
+        </div>
+        <div class="health-metrics">
+          <div v-for="item in healthMetrics" :key="item.label" class="health-metric">
+            <span class="health-metric-label">{{ item.label }}</span>
+            <span class="health-metric-value" :class="item.level">{{ item.value }}</span>
+          </div>
+        </div>
       </div>
     </section>
 
     <div class="workspace">
       <div class="col-main">
-        <!-- RAG 指标概览 -->
-        <section v-if="isAdmin" class="panel rag-panel">
-          <header class="panel-head">
-            <div>
-              <h2>RAG 效果概览</h2>
-              <p>问答与检索质量、评测结果一览</p>
-            </div>
-            <el-button type="primary" plain size="small" @click="router.push('/monitor')">
-              查看完整指标
-              <el-icon><ArrowRight /></el-icon>
-            </el-button>
-          </header>
-
-          <div class="rag-gauges">
-            <div v-for="item in gaugeItems" :key="item.label" class="gauge-item">
-              <div class="gauge-head">
-                <span class="gauge-label">{{ item.label }}</span>
-                <span class="gauge-value" :class="item.level">{{ item.value }}</span>
-              </div>
-              <div class="gauge-track">
-                <span class="gauge-fill" :class="item.level" :style="{ width: item.ratio * 100 + '%' }"></span>
-                <span class="gauge-mark" :style="{ left: item.warnRatio * 100 + '%' }"></span>
-              </div>
-              <div class="gauge-hint">{{ item.hint }}</div>
-            </div>
-          </div>
-
-          <div class="rag-rings">
-            <div v-for="item in ringItems" :key="item.label" class="ring-item">
-              <div class="ring" :class="item.level" :style="{ '--pct': item.ratio * 100 + '%' }">
-                <span class="ring-value">{{ item.value }}</span>
-              </div>
-              <div class="ring-label">{{ item.label }}</div>
-              <div class="ring-hint">{{ item.hint }}</div>
-            </div>
-          </div>
-
-          <div class="rag-foot">
-            <span class="rag-source">
-              <el-icon><CircleCheck /></el-icon>
-              系统自动采集 · 口径为自启动以来累计
-            </span>
-            <span v-if="evalFreshness" class="rag-freshness" :class="{ stale: evalStale }">
-              <el-icon><Clock /></el-icon>
-              {{ evalFreshness }}{{ evalStale ? ' · 数据较旧' : '' }}
-            </span>
-            <span v-if="metricsCollectedAt" class="rag-time">快照 {{ metricsCollectedAt }}</span>
-          </div>
-
-          <button class="rag-entry" @click="router.push('/monitor')">
-            <span>查看问答、检索、深度研判等完整运行指标</span>
-            <el-icon><ArrowRight /></el-icon>
-          </button>
-        </section>
-
         <!-- 案例类型分布 -->
         <section class="panel">
           <header class="panel-head">
@@ -203,9 +167,9 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, markRaw } from 'vue'
 import { useRouter } from 'vue-router'
-import { Search, Promotion, ArrowRight, Reading, CircleCheck, Clock } from '@element-plus/icons-vue'
+import { Search, Promotion, ArrowRight, Reading, Document, ChatDotRound, User } from '@element-plus/icons-vue'
 import ShieldIcon from '@/components/common/ShieldIcon.vue'
 import { useUserStore } from '@/stores/user'
 import { getPublicStats, getMetrics } from '@/api/stats'
@@ -231,7 +195,6 @@ const stats = ref({ knowledgeCount: 0, caseCount: 0, messageCount: 0, sessionCou
 const caseList = ref([])
 const knowledgeList = ref([])
 const runMetrics = ref({ chat: {}, rag: {}, eval: {} })
-const metricsCollectedAt = ref('')
 
 const greeting = computed(() => {
   const hour = new Date().getHours()
@@ -241,15 +204,15 @@ const greeting = computed(() => {
 })
 
 const metrics = computed(() => [
-  { label: '知识库文章', value: stats.value.knowledgeCount || 0 },
-  { label: '诈骗案例', value: stats.value.caseCount || 0 },
-  { label: '问答消息', value: stats.value.messageCount || 0 },
-  { label: '会话数', value: stats.value.sessionCount || 0 }
+  { label: '知识库文章', value: stats.value.knowledgeCount || 0, icon: markRaw(Reading) },
+  { label: '诈骗案例', value: stats.value.caseCount || 0, icon: markRaw(Document) },
+  { label: '问答消息', value: stats.value.messageCount || 0, icon: markRaw(ChatDotRound) },
+  { label: '会话数', value: stats.value.sessionCount || 0, icon: markRaw(User) }
 ])
 
 const totalCases = computed(() => caseList.value.length)
 
-// RAG 效果概览：首字/回答/检索耗时、问答降级率、评测召回率、检索降级与重排失败
+// RAG 效果概览：6 项指标统一为横条列表，与案例分布视觉语法一致
 // okLine=优秀线，warnLine=告警线；higherIsBetter 决定方向；无数据时统一置灰显示「—」
 const ragLevel = (value, okLine, warnLine, higherIsBetter = false, hasData = true) => {
   if (!hasData) return 'unknown'
@@ -267,23 +230,12 @@ const ragLevel = (value, okLine, warnLine, higherIsBetter = false, hasData = tru
 const percent = value => `${((Number(value) || 0) * 100).toFixed(1)}%`
 const seconds = value => `${(Number(value) || 0).toFixed(1)}s`
 
-// 耗时类：大数字 + 横向仪表条，填充比例按告警线归一化
-const gaugeItem = (label, value, hasData, warnLine, dangerLine, hint) => ({
-  label,
-  value: hasData ? seconds(value) : '—',
-  hint,
-  level: ragLevel(value, warnLine, dangerLine, false, hasData),
-  ratio: hasData ? Math.min(1, (Number(value) || 0) / dangerLine) : 0,
-  warnRatio: Math.min(1, warnLine / dangerLine)
-})
-
-// 比率类：圆环，越高越好的指标直接用原值填充，越低越好的按告警线归一化
-const ringItem = (label, value, hasData, display, hint, okLine, warnLine, higherIsBetter = false) => ({
+// 统一横条：ratio 为填充比例（0~1），fillLine 为归一化基准；越高越好的指标直接用原值
+const ragBarItem = (label, value, hasData, display, okLine, warnLine, fillLine, higherIsBetter = false) => ({
   label,
   value: hasData ? display : '—',
-  hint,
   level: ragLevel(value, okLine, warnLine, higherIsBetter, hasData),
-  ratio: hasData ? Math.min(1, higherIsBetter ? (Number(value) || 0) : (Number(value) || 0) / (warnLine || 1)) : 0
+  ratio: hasData ? Math.min(1, higherIsBetter ? (Number(value) || 0) : (Number(value) || 0) / fillLine) : 0
 })
 
 const ragItems = computed(() => {
@@ -291,17 +243,40 @@ const ragItems = computed(() => {
   const rag = runMetrics.value.rag || {}
   const e = runMetrics.value.eval || {}
   return [
-    gaugeItem('首字耗时', chat.firstTokenP95Seconds, chat.firstTokenP95SecondsHasData, 30, 60, '发起请求到首个有效内容块 P95'),
-    gaugeItem('回答耗时', chat.answerP95SuccessSeconds, chat.answerP95SuccessSecondsHasData, 60, 120, '模型整条回答生成 P95'),
-    gaugeItem('检索耗时', rag.searchP95Seconds, rag.searchP95SecondsHasData, 2, 5, 'RAG 检索 P95'),
-    ringItem('问答降级率', chat.degradeRate, chat.degradeRateHasData, percent(chat.degradeRate), '模型失败转兜底回答的比例', 0.05, 0.15),
-    ringItem('检索降级 / 重排失败', rag.fallbackRate, rag.fallbackRateHasData, percent(rag.fallbackRate), '降级与重排失败次数 / 检索次数', 0.02, 0.05),
-    ringItem('评测召回率', e.recallAtK, e.recallAtKHasData, percent(e.recallAtK), '评测集 Top-K 主题命中比例', 0.9, 0.8, true)
+    ragBarItem('首字耗时', chat.firstTokenP95Seconds, chat.firstTokenP95SecondsHasData, seconds(chat.firstTokenP95Seconds), 30, 60, 60),
+    ragBarItem('回答耗时', chat.answerP95SuccessSeconds, chat.answerP95SuccessSecondsHasData, seconds(chat.answerP95SuccessSeconds), 60, 120, 120),
+    ragBarItem('检索耗时', rag.searchP95Seconds, rag.searchP95SecondsHasData, seconds(rag.searchP95Seconds), 2, 5, 5),
+    ragBarItem('问答降级率', chat.degradeRate, chat.degradeRateHasData, percent(chat.degradeRate), 0.05, 0.15, 0.15),
+    ragBarItem('检索降级 / 重排失败', rag.fallbackRate, rag.fallbackRateHasData, percent(rag.fallbackRate), 0.02, 0.05, 0.05),
+    ragBarItem('评测召回率', e.recallAtK, e.recallAtKHasData, percent(e.recallAtK), 0.9, 0.8, 1, true)
   ]
 })
 
-const gaugeItems = computed(() => ragItems.value.filter(item => item.warnRatio != null))
-const ringItems = computed(() => ragItems.value.filter(item => item.warnRatio == null))
+// 健康块展示的三项关键指标：覆盖质量、效果、性能
+const healthMetricLabels = ['问答降级率', '评测召回率', '首字耗时']
+const healthMetrics = computed(() =>
+  healthMetricLabels
+    .map(label => ragItems.value.find(item => item.label === label))
+    .filter(Boolean)
+)
+
+// 指标条健康状态：区分加载中 / 无数据 / 实际等级
+const healthLevel = computed(() => {
+  if (!loaded.value) return 'loading'
+  const levels = ragItems.value.map(item => item.level)
+  if (levels.includes('danger')) return 'danger'
+  if (levels.includes('warn')) return 'warn'
+  if (levels.every(level => level === 'unknown')) return 'no-data'
+  return 'ok'
+})
+
+const healthText = computed(() => ({
+  ok: '运行正常',
+  warn: '需要关注',
+  danger: '存在异常',
+  loading: '加载中…',
+  'no-data': '暂无指标'
+}[healthLevel.value]))
 
 const typeColor = getScamTypeColor
 
@@ -365,7 +340,6 @@ const loadData = async () => {
           rag: metricsRes.data?.rag || {},
           eval: metricsRes.data?.eval || {}
         }
-        metricsCollectedAt.value = formatTime(metricsRes.data?.collectedAt)
       }
     } catch (e) {
       // 运行指标加载失败不影响首页其他内容
@@ -373,35 +347,6 @@ const loadData = async () => {
   }
   loaded.value = true
 }
-
-const formatTime = value => {
-  if (!value) return ''
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return value
-  return date.toLocaleTimeString('zh-CN', { hour12: false })
-}
-
-const evalElapsedMs = computed(() => {
-  const last = runMetrics.value.eval?.lastRunAt
-  if (!last) return null
-  const date = new Date(last)
-  if (Number.isNaN(date.getTime())) return null
-  return Date.now() - date.getTime()
-})
-
-const evalFreshness = computed(() => {
-  const ms = evalElapsedMs.value
-  if (ms == null) return ''
-  if (ms < 0) return '评测时间待校准'
-  const minutes = Math.floor(ms / 60000)
-  if (minutes < 1) return '刚刚完成评测'
-  if (minutes < 60) return `评测于 ${minutes} 分钟前`
-  const hours = Math.floor(minutes / 60)
-  if (hours < 24) return `评测于 ${hours} 小时前`
-  return `评测于 ${Math.floor(hours / 24)} 天前`
-})
-
-const evalStale = computed(() => evalElapsedMs.value != null && evalElapsedMs.value > 24 * 60 * 60 * 1000)
 
 onMounted(loadData)
 </script>
@@ -561,15 +506,25 @@ onMounted(loadData)
   color: #ffffff;
 }
 
-/* ========== 指标条 ========== */
+/* ========== 指标条（默认单列由 metric-group 内部 4 等分；管理员时 1.9fr : 1fr） ========== */
 .metric-strip {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
   padding: 18px 0;
   background: var(--brand-bg-card);
   border: 1px solid var(--brand-border-color-lighter);
   border-radius: var(--brand-radius);
   box-shadow: var(--brand-shadow);
+}
+.metric-strip.has-health {
+  grid-template-columns: minmax(0, 1.9fr) minmax(0, 1fr);
+}
+
+.metric-group {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  min-width: 0;
 }
 
 .metric {
@@ -596,10 +551,117 @@ onMounted(loadData)
 }
 
 .metric-label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
   margin-top: 6px;
   font-size: 12px;
   color: var(--brand-text-sub);
 }
+
+.metric-icon {
+  font-size: 13px;
+  color: var(--el-text-color-placeholder);
+}
+
+/* 右侧健康块（管理员可见） */
+.health-block {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 12px;
+  min-width: 0;
+  padding-left: 24px;
+  border-left: 1px solid var(--brand-border-color-lighter);
+}
+
+.health-status {
+  align-self: flex-start;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+  background: var(--el-fill-color-light);
+  transition: background 0.2s ease, box-shadow 0.2s ease;
+}
+.health-status:hover {
+  background: var(--el-fill-color);
+  box-shadow: inset 0 0 0 1px var(--el-border-color-lighter);
+}
+
+.health-dot {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.health-status.ok .health-dot {
+  background: var(--el-color-success);
+  box-shadow: 0 0 0 4px rgba(103, 194, 58, 0.2);
+}
+.health-status.warn .health-dot {
+  background: var(--el-color-warning);
+  box-shadow: 0 0 0 4px rgba(230, 162, 60, 0.2);
+}
+.health-status.danger .health-dot {
+  background: var(--el-color-danger);
+  box-shadow: 0 0 0 4px rgba(245, 108, 108, 0.2);
+}
+.health-status.loading .health-dot,
+.health-status.no-data .health-dot {
+  background: var(--el-text-color-placeholder);
+  box-shadow: none;
+}
+
+.health-text {
+  font-size: 14px;
+  font-weight: 500;
+}
+.health-status.ok .health-text { color: var(--el-color-success); }
+.health-status.warn .health-text { color: var(--el-color-warning); }
+.health-status.danger .health-text { color: var(--el-color-danger); }
+.health-status.loading .health-text,
+.health-status.no-data .health-text { color: var(--el-text-color-secondary); }
+
+.health-arrow {
+  font-size: 13px;
+  color: var(--el-text-color-placeholder);
+}
+
+.health-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.health-metric {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.health-metric-label {
+  font-size: 11px;
+  color: var(--brand-text-sub);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.health-metric-value {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--brand-text-main);
+  font-variant-numeric: tabular-nums;
+}
+.health-metric-value.ok { color: var(--el-color-success); }
+.health-metric-value.warn { color: var(--el-color-warning); }
+.health-metric-value.danger { color: var(--el-color-danger); }
+.health-metric-value.unknown { color: var(--el-text-color-placeholder); }
 
 /* ========== 工作区 ========== */
 .workspace {
@@ -827,215 +889,23 @@ onMounted(loadData)
   margin-top: 16px;
 }
 
-/* ========== RAG 效果概览（沿用首页 panel 柔和风格） ========== */
-.rag-panel {
-  /* 背景/边框/圆角/阴影均沿用 .panel，仅保留内部布局 */
-}
-
-/* 耗时：大数字 + 横向仪表条 */
-.rag-gauges {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 14px;
-  margin-bottom: 18px;
-}
-
-.gauge-item {
-  padding: 2px 4px;
-}
-
-.gauge-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.gauge-label {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--brand-text-main);
-}
-
-.gauge-value {
-  font-size: 26px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-}
-
-.gauge-value.ok { color: var(--el-color-success); }
-.gauge-value.warn { color: var(--el-color-warning); }
-.gauge-value.danger { color: var(--el-color-danger); }
-.gauge-value.unknown { color: var(--el-text-color-placeholder); }
-
-.gauge-track {
-  position: relative;
-  height: 7px;
-  margin-top: 8px;
-  border-radius: 4px;
-  background: var(--el-border-color-lighter);
-  overflow: visible;
-}
-
-.gauge-fill {
-  display: block;
-  height: 100%;
-  border-radius: 4px;
-  transition: width 0.6s;
-}
-
-.gauge-fill.ok { background: var(--el-color-success); }
-.gauge-fill.warn { background: var(--el-color-warning); }
-.gauge-fill.danger { background: var(--el-color-danger); }
-.gauge-fill.unknown { background: var(--el-border-color-lighter); }
-
-.gauge-mark {
-  position: absolute;
-  top: -3px;
-  width: 2px;
-  height: 13px;
-  background: var(--el-text-color-secondary);
-  border-radius: 1px;
-}
-
-.gauge-hint {
-  margin-top: 6px;
-  font-size: 11px;
-  color: var(--brand-text-sub);
-  line-height: 1.4;
-}
-
-/* 比率：圆环 */
-.rag-rings {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 10px;
-  padding-top: 14px;
-  border-top: 1px solid var(--el-border-color-lighter);
-}
-
-.ring-item {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  text-align: center;
-}
-
-.ring {
-  position: relative;
-  width: 82px;
-  height: 82px;
-  border-radius: 50%;
-  background: conic-gradient(var(--ring-color, var(--el-color-primary)) var(--pct, 0%), var(--el-border-color-lighter) 0);
-  display: grid;
-  place-items: center;
-}
-
-.ring::before {
-  content: '';
-  position: absolute;
-  inset: 8px;
-  border-radius: 50%;
-  background: var(--el-bg-color-overlay);
-}
-
-.ring.ok { --ring-color: var(--el-color-success); }
-.ring.warn { --ring-color: var(--el-color-warning); }
-.ring.danger { --ring-color: var(--el-color-danger); }
-.ring.unknown { --ring-color: var(--el-border-color); }
-
-.ring-value {
-  position: relative;
-  z-index: 1;
-  font-size: 15px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  color: var(--el-text-color-primary);
-}
-
-.ring-label {
-  margin-top: 8px;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--brand-text-main);
-}
-
-.ring-hint {
-  margin-top: 4px;
-  font-size: 11px;
-  color: var(--brand-text-sub);
-  line-height: 1.4;
-}
-
-.rag-foot {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px 16px;
-  margin-top: 14px;
-  padding-top: 12px;
-  border-top: 1px solid var(--el-border-color-lighter);
-  font-size: 11px;
-  color: var(--brand-text-sub);
-}
-
-.rag-source {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  color: var(--el-color-success);
-}
-
-.rag-freshness {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  color: var(--el-color-success);
-}
-.rag-freshness.stale { color: var(--el-color-warning); }
-
-.rag-time {
-  margin-left: auto;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-
-/* 柔和的详情入口，与面板风格一致 */
-.rag-entry {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  width: 100%;
-  margin-top: 12px;
-  padding: 9px 14px;
-  border: 1px solid var(--el-color-primary-light-5);
-  border-radius: 8px;
-  background: var(--el-color-primary-light-9);
-  color: var(--el-color-primary);
-  font-size: 12.5px;
-  font-family: inherit;
-  cursor: pointer;
-  transition: background 0.2s ease, border-color 0.2s ease;
-}
-.rag-entry:hover {
-  background: var(--el-color-primary-light-8);
-  border-color: var(--el-color-primary-light-3);
-}
-
 /* ========== 响应式 ========== */
 @media (max-width: 1100px) {
   .workspace {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .rag-gauges,
-  .rag-rings {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+  .metric-strip,
+  .metric-strip.has-health {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 16px;
   }
 
-  .metric-strip {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    row-gap: 18px;
+  .health-block {
+    padding-left: 0;
+    border-left: none;
+    padding-top: 14px;
+    border-top: 1px solid var(--brand-border-color-lighter);
   }
 
   .metric:nth-child(3)::before {
@@ -1065,27 +935,27 @@ onMounted(loadData)
     justify-content: center;
   }
 
-  .rag-gauges,
-  .rag-rings {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .gauge-value {
-    font-size: 22px;
-  }
-
-  .rag-foot {
-    flex-direction: column;
-    align-items: flex-start;
-  }
-
-  .metric-strip {
+  .metric-strip,
+  .metric-strip.has-health {
     grid-template-columns: minmax(0, 1fr);
+    row-gap: 16px;
+  }
+
+  .metric-group {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     row-gap: 16px;
   }
 
   .metric::before {
     display: none;
+  }
+
+  .health-metrics {
+    gap: 8px;
+  }
+
+  .health-metric-value {
+    font-size: 14px;
   }
 }
 </style>
