@@ -15,10 +15,12 @@ import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.http.HttpStatus;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import java.lang.reflect.Method;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 
 import static org.mockito.ArgumentMatchers.anyList;
 
@@ -138,5 +140,77 @@ class RagEvalServiceTest {
     void getReportUnknownRunIdReturnsNotFound() {
         BusinessException ex = assertThrows(BusinessException.class, () -> service.getReport("nonexistent-id"));
         assertEquals(HttpStatus.NOT_FOUND, ex.getStatus());
+    }
+
+    @Test
+    void watchdogReleasesRunningAndMarksStalledReportFailed() throws Exception {
+        // 用阻塞执行器模拟任务卡住：startRun 提交后立即返回，任务线程停在 runnable 上
+        Executor blocking = runnable -> {
+            Thread t = new Thread(runnable, "test-blocked-eval");
+            t.setDaemon(true);
+            t.start();
+        };
+        service = new RagEvalService(
+                evalSetLoader, ragSearchService, ragContextBuilder,
+                new EvalMetricsCalculator(), new DangerousAdviceDetector(),
+                chatClient, new ObjectMapper(), blocking, ragMetrics);
+
+        when(evalSetLoader.get()).thenReturn(sampleEvalSet());
+        String runId = service.startRun(false);
+
+        // 标定为已停滞：超时阈值 0 秒，进展时间回退 1 分钟
+        ReflectionTestUtils.setField(service, "stallTimeoutSeconds", 0L);
+        ((AtomicLong) ReflectionTestUtils.getField(service, "lastProgressAt"))
+                .set(System.currentTimeMillis() - 60_000L);
+
+        Method check = RagEvalService.class.getDeclaredMethod("checkStalledRun");
+        check.setAccessible(true);
+        check.invoke(service);
+
+        assertFalse(((AtomicBoolean) ReflectionTestUtils.getField(service, "running")).get());
+        EvalReport report = service.getReport(runId);
+        assertEquals("FAILED", report.getStatus());
+        assertTrue(report.getError().contains("看门狗"));
+    }
+
+    @Test
+    void watchdogTerminatedRunCannotOverwriteFailedReport() throws Exception {
+        // 阻塞任务在锁被释放后跑完：不得把 FAILED 报告改回 COMPLETED
+        java.util.concurrent.CountDownLatch resume = new java.util.concurrent.CountDownLatch(1);
+        Executor pausable = runnable -> {
+            Thread t = new Thread(() -> {
+                try {
+                    resume.await();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+                runnable.run();
+            }, "test-paused-eval");
+            t.setDaemon(true);
+            t.start();
+        };
+        service = new RagEvalService(
+                evalSetLoader, ragSearchService, ragContextBuilder,
+                new EvalMetricsCalculator(), new DangerousAdviceDetector(),
+                chatClient, new ObjectMapper(), pausable, ragMetrics);
+        when(evalSetLoader.get()).thenReturn(sampleEvalSet());
+        when(ragSearchService.searchWithMetadata(anyString(), org.mockito.ArgumentMatchers.anyInt()))
+                .thenReturn(List.of());
+
+        String runId = service.startRun(false);
+        ReflectionTestUtils.setField(service, "stallTimeoutSeconds", 0L);
+        ((AtomicLong) ReflectionTestUtils.getField(service, "lastProgressAt"))
+                .set(System.currentTimeMillis() - 60_000L);
+
+        Method check = RagEvalService.class.getDeclaredMethod("checkStalledRun");
+        check.setAccessible(true);
+        check.invoke(service);
+
+        resume.countDown();
+        Thread.sleep(200);
+
+        EvalReport report = service.getReport(runId);
+        assertEquals("FAILED", report.getStatus());
+        assertFalse(((AtomicBoolean) ReflectionTestUtils.getField(service, "running")).get());
     }
 }

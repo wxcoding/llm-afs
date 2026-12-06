@@ -37,6 +37,10 @@ spring:
           max-idle: 8
           min-idle: 2
   ai:
+    client:
+      # 连接超时；慢模型单次回答可能需数十秒，读超时放宽到 3 分钟避免误判为卡死。
+      connect-timeout: ${AI_CLIENT_CONNECT_TIMEOUT:5000}
+      read-timeout: ${AI_CLIENT_READ_TIMEOUT:180000}
     # 仅对限流和服务端错误重试；鉴权、参数等 4xx 错误不重试。
     retry:
       max-attempts: 3
@@ -121,6 +125,12 @@ agent:
 # RAG 离线评测：管理员手动触发，报告同时通过接口返回并写入本地目录。
 eval:
   report-dir: target/eval-reports
+  # 单条回答调用超时（秒）：超过后本条记为失败并继续，不拖垮整轮。
+  answer-timeout-seconds: ${EVAL_ANSWER_TIMEOUT_SECONDS:180}
+  # 看门狗：超过该时长无任何条目进展即判定卡死（秒），强制释放运行状态并标记报告 FAILED。
+  stall-timeout-seconds: ${EVAL_STALL_TIMEOUT_SECONDS:300}
+  # 看门狗检查间隔（秒）。
+  watchdog-interval-seconds: ${EVAL_WATCHDOG_INTERVAL_SECONDS:30}
   # 定时评测默认关闭，需要时通过 EVAL_SCHEDULE_ENABLED=true 开启。
   schedule:
     enabled: ${EVAL_SCHEDULE_ENABLED:false}
