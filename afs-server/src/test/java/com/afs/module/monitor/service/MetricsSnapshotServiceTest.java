@@ -13,6 +13,7 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -50,6 +51,13 @@ class MetricsSnapshotServiceTest {
 
         Map<?, ?> eval = (Map<?, ?>) snapshot.get("eval");
         assertEquals(0.0, eval.get("recallAtK"));
+        assertNull(eval.get("lastRunAt"));
+
+        // 空注册表所有指标均标记为无数据
+        assertEquals(false, chat.get("firstTokenP95SecondsHasData"));
+        assertEquals(false, rag.get("searchP95SecondsHasData"));
+        assertEquals(false, agent.get("toolFailureRateHasData"));
+        assertEquals(false, eval.get("recallAtKHasData"));
         assertTrue(snapshot.containsKey("collectedAt"));
     }
 
@@ -85,6 +93,25 @@ class MetricsSnapshotServiceTest {
 
         Map<?, ?> agent = (Map<?, ?>) service.getSnapshot().get("agent");
         assertEquals(0.5, (Double) agent.get("toolFailureRate"), 0.001);
+    }
+
+    @Test
+    void hasDataIsTrueWithSamplesAndEvalTimeIsFormatted() {
+        Timer.builder("afs.chat.first_token").register(registry).record(Duration.ofMillis(500));
+        AtomicReference<Double> recall = new AtomicReference<>(0.933);
+        Gauge.builder("afs.eval.recall_at_k", recall, value -> value.get() == null ? 0.0 : value.get())
+                .register(registry);
+        AtomicReference<Double> lastRun = new AtomicReference<>(1700000000.0);
+        Gauge.builder("afs.eval.last_run_timestamp", lastRun,
+                value -> value == null ? 0.0 : value.get()).register(registry);
+
+        Map<String, Object> snapshot = service.getSnapshot();
+        Map<?, ?> chat = (Map<?, ?>) snapshot.get("chat");
+        Map<?, ?> eval = (Map<?, ?>) snapshot.get("eval");
+
+        assertEquals(true, chat.get("firstTokenP95SecondsHasData"));
+        assertEquals(true, eval.get("recallAtKHasData"));
+        assertTrue(eval.get("lastRunAt") instanceof String);
     }
 
     @Test

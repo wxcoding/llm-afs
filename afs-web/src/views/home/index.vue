@@ -55,7 +55,7 @@
               <h2>RAG 效果概览</h2>
               <p>问答与检索质量、评测结果一览</p>
             </div>
-            <el-button link type="primary" @click="router.push('/monitor')">
+            <el-button type="primary" plain size="small" @click="router.push('/monitor')">
               查看完整指标
               <el-icon><ArrowRight /></el-icon>
             </el-button>
@@ -90,8 +90,17 @@
               <el-icon><CircleCheck /></el-icon>
               系统自动采集 · 口径为自启动以来累计
             </span>
+            <span v-if="evalFreshness" class="rag-freshness" :class="{ stale: evalStale }">
+              <el-icon><Clock /></el-icon>
+              {{ evalFreshness }}{{ evalStale ? ' · 数据较旧' : '' }}
+            </span>
             <span v-if="metricsCollectedAt" class="rag-time">快照 {{ metricsCollectedAt }}</span>
           </div>
+
+          <button class="rag-entry" @click="router.push('/monitor')">
+            <span>查看问答、检索、深度研判等完整运行指标</span>
+            <el-icon><ArrowRight /></el-icon>
+          </button>
         </section>
 
         <!-- 案例类型分布 -->
@@ -196,7 +205,7 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
-import { Search, Promotion, ArrowRight, Reading, CircleCheck } from '@element-plus/icons-vue'
+import { Search, Promotion, ArrowRight, Reading, CircleCheck, Clock } from '@element-plus/icons-vue'
 import ShieldIcon from '@/components/common/ShieldIcon.vue'
 import { useUserStore } from '@/stores/user'
 import { getPublicStats, getMetrics } from '@/api/stats'
@@ -240,9 +249,10 @@ const metrics = computed(() => [
 
 const totalCases = computed(() => caseList.value.length)
 
-// RAG 能力快照：首字/回答/检索耗时、问答降级率、评测召回率、检索降级与重排失败
-// okLine=优秀线，warnLine=告警线；higherIsBetter 决定方向
-const ragLevel = (value, okLine, warnLine, higherIsBetter = false) => {
+// RAG 效果概览：首字/回答/检索耗时、问答降级率、评测召回率、检索降级与重排失败
+// okLine=优秀线，warnLine=告警线；higherIsBetter 决定方向；无数据时统一置灰显示「—」
+const ragLevel = (value, okLine, warnLine, higherIsBetter = false, hasData = true) => {
+  if (!hasData) return 'unknown'
   const num = Number(value) || 0
   if (higherIsBetter) {
     if (num >= okLine) return 'ok'
@@ -258,22 +268,22 @@ const percent = value => `${((Number(value) || 0) * 100).toFixed(1)}%`
 const seconds = value => `${(Number(value) || 0).toFixed(1)}s`
 
 // 耗时类：大数字 + 横向仪表条，填充比例按告警线归一化
-const gaugeItem = (label, value, warnLine, dangerLine, hint) => ({
+const gaugeItem = (label, value, hasData, warnLine, dangerLine, hint) => ({
   label,
-  value: seconds(value),
+  value: hasData ? seconds(value) : '—',
   hint,
-  level: ragLevel(value, warnLine, dangerLine),
-  ratio: Math.min(1, (Number(value) || 0) / dangerLine),
+  level: ragLevel(value, warnLine, dangerLine, false, hasData),
+  ratio: hasData ? Math.min(1, (Number(value) || 0) / dangerLine) : 0,
   warnRatio: Math.min(1, warnLine / dangerLine)
 })
 
 // 比率类：圆环，越高越好的指标直接用原值填充，越低越好的按告警线归一化
-const ringItem = (label, value, display, hint, okLine, warnLine, higherIsBetter = false) => ({
+const ringItem = (label, value, hasData, display, hint, okLine, warnLine, higherIsBetter = false) => ({
   label,
-  value: display,
+  value: hasData ? display : '—',
   hint,
-  level: ragLevel(value, okLine, warnLine, higherIsBetter),
-  ratio: Math.min(1, higherIsBetter ? (Number(value) || 0) : (Number(value) || 0) / (warnLine || 1))
+  level: ragLevel(value, okLine, warnLine, higherIsBetter, hasData),
+  ratio: hasData ? Math.min(1, higherIsBetter ? (Number(value) || 0) : (Number(value) || 0) / (warnLine || 1)) : 0
 })
 
 const ragItems = computed(() => {
@@ -281,12 +291,12 @@ const ragItems = computed(() => {
   const rag = runMetrics.value.rag || {}
   const e = runMetrics.value.eval || {}
   return [
-    gaugeItem('首字耗时', chat.firstTokenP95Seconds, 30, 60, '发起请求到首个有效内容块 P95'),
-    gaugeItem('回答耗时', chat.answerP95SuccessSeconds, 60, 120, '模型整条回答生成 P95'),
-    gaugeItem('检索耗时', rag.searchP95Seconds, 2, 5, 'RAG 检索 P95'),
-    ringItem('问答降级率', chat.degradeRate, percent(chat.degradeRate), '模型失败转兜底回答的比例', 0.05, 0.15),
-    ringItem('检索降级 / 重排失败', rag.fallbackRate, percent(rag.fallbackRate), '降级与重排失败次数 / 检索次数', 0.02, 0.05),
-    ringItem('评测召回率', e.recallAtK, percent(e.recallAtK), '评测集 Top-K 主题命中比例', 0.9, 0.8, true)
+    gaugeItem('首字耗时', chat.firstTokenP95Seconds, chat.firstTokenP95SecondsHasData, 30, 60, '发起请求到首个有效内容块 P95'),
+    gaugeItem('回答耗时', chat.answerP95SuccessSeconds, chat.answerP95SuccessSecondsHasData, 60, 120, '模型整条回答生成 P95'),
+    gaugeItem('检索耗时', rag.searchP95Seconds, rag.searchP95SecondsHasData, 2, 5, 'RAG 检索 P95'),
+    ringItem('问答降级率', chat.degradeRate, chat.degradeRateHasData, percent(chat.degradeRate), '模型失败转兜底回答的比例', 0.05, 0.15),
+    ringItem('检索降级 / 重排失败', rag.fallbackRate, rag.fallbackRateHasData, percent(rag.fallbackRate), '降级与重排失败次数 / 检索次数', 0.02, 0.05),
+    ringItem('评测召回率', e.recallAtK, e.recallAtKHasData, percent(e.recallAtK), '评测集 Top-K 主题命中比例', 0.9, 0.8, true)
   ]
 })
 
@@ -370,6 +380,28 @@ const formatTime = value => {
   if (Number.isNaN(date.getTime())) return value
   return date.toLocaleTimeString('zh-CN', { hour12: false })
 }
+
+const evalElapsedMs = computed(() => {
+  const last = runMetrics.value.eval?.lastRunAt
+  if (!last) return null
+  const date = new Date(last)
+  if (Number.isNaN(date.getTime())) return null
+  return Date.now() - date.getTime()
+})
+
+const evalFreshness = computed(() => {
+  const ms = evalElapsedMs.value
+  if (ms == null) return ''
+  if (ms < 0) return '评测时间待校准'
+  const minutes = Math.floor(ms / 60000)
+  if (minutes < 1) return '刚刚完成评测'
+  if (minutes < 60) return `评测于 ${minutes} 分钟前`
+  const hours = Math.floor(minutes / 60)
+  if (hours < 24) return `评测于 ${hours} 小时前`
+  return `评测于 ${Math.floor(hours / 24)} 天前`
+})
+
+const evalStale = computed(() => evalElapsedMs.value != null && evalElapsedMs.value > 24 * 60 * 60 * 1000)
 
 onMounted(loadData)
 </script>
@@ -834,6 +866,7 @@ onMounted(loadData)
 .gauge-value.ok { color: var(--el-color-success); }
 .gauge-value.warn { color: var(--el-color-warning); }
 .gauge-value.danger { color: var(--el-color-danger); }
+.gauge-value.unknown { color: var(--el-text-color-placeholder); }
 
 .gauge-track {
   position: relative;
@@ -854,6 +887,7 @@ onMounted(loadData)
 .gauge-fill.ok { background: var(--el-color-success); }
 .gauge-fill.warn { background: var(--el-color-warning); }
 .gauge-fill.danger { background: var(--el-color-danger); }
+.gauge-fill.unknown { background: var(--el-border-color-lighter); }
 
 .gauge-mark {
   position: absolute;
@@ -908,6 +942,7 @@ onMounted(loadData)
 .ring.ok { --ring-color: var(--el-color-success); }
 .ring.warn { --ring-color: var(--el-color-warning); }
 .ring.danger { --ring-color: var(--el-color-danger); }
+.ring.unknown { --ring-color: var(--el-border-color); }
 
 .ring-value {
   position: relative;
@@ -935,8 +970,8 @@ onMounted(loadData)
 .rag-foot {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 6px 16px;
   margin-top: 14px;
   padding-top: 12px;
   border-top: 1px solid var(--el-border-color-lighter);
@@ -951,9 +986,40 @@ onMounted(loadData)
   color: var(--el-color-success);
 }
 
+.rag-freshness {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--el-color-success);
+}
+.rag-freshness.stale { color: var(--el-color-warning); }
+
 .rag-time {
+  margin-left: auto;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
+}
+
+/* 柔和的详情入口，与面板风格一致 */
+.rag-entry {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  margin-top: 12px;
+  padding: 9px 14px;
+  border: 1px solid var(--el-color-primary-light-5);
+  border-radius: 8px;
+  background: var(--el-color-primary-light-9);
+  color: var(--el-color-primary);
+  font-size: 12.5px;
+  font-family: inherit;
+  cursor: pointer;
+  transition: background 0.2s ease, border-color 0.2s ease;
+}
+.rag-entry:hover {
+  background: var(--el-color-primary-light-8);
+  border-color: var(--el-color-primary-light-3);
 }
 
 /* ========== 响应式 ========== */

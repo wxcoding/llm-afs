@@ -9,7 +9,9 @@ import io.micrometer.core.instrument.distribution.HistogramSnapshot;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
+import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -43,27 +45,42 @@ public class MetricsSnapshotService {
 
         Map<String, Object> chat = new LinkedHashMap<>();
         chat.put("firstTokenP95Seconds", timerP95("afs.chat.first_token"));
+        chat.put("firstTokenP95SecondsHasData", timerHasSamples("afs.chat.first_token"));
         chat.put("answerP95SuccessSeconds", timerP95WithTag("afs.chat.duration", "result", "success"));
+        chat.put("answerP95SuccessSecondsHasData", timerHasSamplesWithTag("afs.chat.duration", "result", "success"));
         chat.put("answerP95DegradedSeconds", timerP95WithTag("afs.chat.duration", "result", "degraded"));
+        chat.put("answerP95DegradedSecondsHasData", timerHasSamplesWithTag("afs.chat.duration", "result", "degraded"));
         chat.put("degradeRate", degradeRate());
+        chat.put("degradeRateHasData", timerHasSamples("afs.chat.duration"));
         chat.put("degradeCount", counterSum("afs.chat.degraded"));
+        chat.put("degradeCountHasData", counterRegistered("afs.chat.degraded"));
         result.put("chat", chat);
 
         Map<String, Object> rag = new LinkedHashMap<>();
         rag.put("searchP95Seconds", timerP95("afs.rag.search"));
+        rag.put("searchP95SecondsHasData", timerHasSamples("afs.rag.search"));
         rag.put("fallbackRate", ragFallbackRate());
+        rag.put("fallbackRateHasData", timerHasSamples("afs.rag.search"));
         result.put("rag", rag);
 
         Map<String, Object> agent = new LinkedHashMap<>();
         agent.put("requestP95Seconds", timerP95("afs.agent.request"));
+        agent.put("requestP95SecondsHasData", timerHasSamples("afs.agent.request"));
         agent.put("toolFailureRate", toolFailureRate());
+        agent.put("toolFailureRateHasData", timerHasSamples("afs.agent.tool"));
         result.put("agent", agent);
 
+        boolean evalHasData = evalHasData();
         Map<String, Object> eval = new LinkedHashMap<>();
         eval.put("recallAtK", gaugeValue("afs.eval.recall_at_k"));
+        eval.put("recallAtKHasData", evalHasData);
         eval.put("dangerousTotal", gaugeValue("afs.eval.dangerous"));
+        eval.put("dangerousTotalHasData", evalHasData);
         eval.put("mustMentionRate", gaugeValue("afs.eval.must_mention_rate"));
+        eval.put("mustMentionRateHasData", evalHasData);
         eval.put("citationSupportRate", gaugeValue("afs.eval.citation_support_rate"));
+        eval.put("citationSupportRateHasData", evalHasData);
+        eval.put("lastRunAt", formatEvalLastRunAt());
         result.put("eval", eval);
 
         result.put("collectedAt", LocalDateTime.now().toString());
@@ -107,6 +124,37 @@ public class MetricsSnapshotService {
     private double timerP95WithTag(String name, String tagKey, String tagValue) {
         Timer timer = registry.find(name).tag(tagKey, tagValue).timer();
         return timer == null ? 0.0 : percentileSeconds(timer.takeSnapshot());
+    }
+
+    /** Timer 是否有样本（区分「无数据」与「真实为 0」） */
+    private boolean timerHasSamples(String name) {
+        Timer timer = registry.find(name).timer();
+        return timer != null && timer.count() > 0;
+    }
+
+    /** 按标签过滤的 Timer 是否有样本 */
+    private boolean timerHasSamplesWithTag(String name, String tagKey, String tagValue) {
+        Timer timer = registry.find(name).tag(tagKey, tagValue).timer();
+        return timer != null && timer.count() > 0;
+    }
+
+    /** Counter 是否已注册（值为 0 也算有效数据） */
+    private boolean counterRegistered(String name) {
+        return !registry.find(name).counters().isEmpty();
+    }
+
+    /** 评测指标是否有数据：最近一次评测时间戳大于 0 */
+    private boolean evalHasData() {
+        return gaugeValue("afs.eval.last_run_timestamp") > 0;
+    }
+
+    /** 最近一次评测时间（ISO 字符串），未评测过返回 null */
+    private String formatEvalLastRunAt() {
+        double epochSecond = gaugeValue("afs.eval.last_run_timestamp");
+        if (epochSecond <= 0) {
+            return null;
+        }
+        return LocalDateTime.ofInstant(Instant.ofEpochSecond((long) epochSecond), ZoneId.systemDefault()).toString();
     }
 
     /** Timer 总记录次数 */

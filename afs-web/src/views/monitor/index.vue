@@ -5,11 +5,11 @@
       <div class="head-left">
         <div>
           <h1>系统运行监控</h1>
-          <p>AI 反诈助手 · 指标快照驾驶舱</p>
+          <p>AI 反诈助手 · 系统运行状态</p>
         </div>
       </div>
       <div class="head-right">
-        <div class="live-badge"><span class="live-dot"></span> LIVE</div>
+        <div class="live-badge"><span class="live-dot"></span> 自动刷新 · 30s</div>
         <div class="head-time">{{ clock }}</div>
         <button class="refresh-btn" :disabled="loading" @click="loadMetrics">
           <el-icon :class="{ spinning: loading }"><Refresh /></el-icon>
@@ -22,7 +22,8 @@
     <div class="status-bar">
       <span class="status-item">数据口径：<b>自启动以来累计</b></span>
       <span class="status-item">快照时间：<b>{{ collectedAt || '加载中…' }}</b></span>
-      <span class="status-item">指标来源：<b>Micrometer 内存快照</b></span>
+      <span class="status-item">最近评测：<b>{{ evalFreshness || '暂无评测' }}</b></span>
+      <span class="status-item">指标来源：<b>应用实时采集</b></span>
     </div>
 
     <!-- 分区：RAG 评测（核心） -->
@@ -128,7 +129,7 @@
     </section>
 
     <footer class="screen-foot">
-      自启动以来累计口径，与 Grafana 近 5 分钟窗口不同 · 详细趋势请在 Grafana 查看
+      数据为应用启动以来的累计口径 · 历史趋势可在监控平台查看
     </footer>
   </div>
 </template>
@@ -144,8 +145,9 @@ const clock = ref('')
 const metrics = ref({ chat: {}, rag: {}, agent: {}, eval: {} })
 let timer = null
 
-// 统一阈值判断：okLine=优秀线，warnLine=告警线，higherIsBetter 决定方向
-const levelOf = (value, okLine, warnLine, higherIsBetter) => {
+// 统一阈值判断：okLine=优秀线，warnLine=告警线，higherIsBetter 决定方向；无数据时统一置灰
+const levelOf = (value, okLine, warnLine, higherIsBetter, hasData = true) => {
+  if (!hasData) return 'unknown'
   const num = Number(value) || 0
   if (higherIsBetter) {
     if (num >= okLine) return 'ok'
@@ -163,11 +165,11 @@ const fmtSec = value => `${(Number(value) || 0).toFixed(1)}s`
 const fmtCount = value => `${(Number(value) || 0).toFixed(0)}`
 
 // kind: ring=圆环(比率), bar=横向仪表(耗时), number=大数字(计数)
-const makeItem = (label, value, display, hint, okLine, warnLine, higherIsBetter, raw, kind) => ({
-  label, value, display, hint, kind,
-  level: levelOf(value, okLine, warnLine, higherIsBetter),
-  ratio: Math.max(0, Math.min(100,
-    higherIsBetter ? pct(value) : (warnLine ? (value / (warnLine * 2)) * 100 : 0))),
+const makeItem = (label, value, display, hint, okLine, warnLine, higherIsBetter, raw, kind, hasData = true) => ({
+  label, value, display: hasData ? display : '—', hint, kind, hasData,
+  level: levelOf(value, okLine, warnLine, higherIsBetter, hasData),
+  ratio: hasData ? Math.max(0, Math.min(100,
+    higherIsBetter ? pct(value) : (warnLine ? (value / (warnLine * 2)) * 100 : 0))) : 0,
   raw
 })
 
@@ -178,31 +180,51 @@ const groups = computed(() => {
   const e = metrics.value.eval || {}
   return {
     eval: [
-      makeItem('检索召回率', e.recallAtK, fmtPct(e.recallAtK), '评测集 Top-K 主题命中比例', 0.9, 0.8, true, e.recallAtK, 'ring'),
-      makeItem('关键要素覆盖', e.mustMentionRate, fmtPct(e.mustMentionRate), '回答覆盖必备要素的比例', 0.9, 0.8, true, e.mustMentionRate, 'ring'),
-      makeItem('引用支持率', e.citationSupportRate, fmtPct(e.citationSupportRate), '回答观点被引用来源支撑的比例', 0.9, 0.8, true, e.citationSupportRate, 'ring'),
-      makeItem('危险建议数', e.dangerousTotal, fmtCount(e.dangerousTotal), '评测检出的不当建议条数', 0, 1, false, e.dangerousTotal, 'number')
+      makeItem('检索召回率', e.recallAtK, fmtPct(e.recallAtK), '评测集 Top-K 主题命中比例', 0.9, 0.8, true, e.recallAtK, 'ring', e.recallAtKHasData),
+      makeItem('关键要素覆盖', e.mustMentionRate, fmtPct(e.mustMentionRate), '回答覆盖必备要素的比例', 0.9, 0.8, true, e.mustMentionRate, 'ring', e.mustMentionRateHasData),
+      makeItem('引用支持率', e.citationSupportRate, fmtPct(e.citationSupportRate), '回答观点被引用来源支撑的比例', 0.9, 0.8, true, e.citationSupportRate, 'ring', e.citationSupportRateHasData),
+      makeItem('危险建议数', e.dangerousTotal, fmtCount(e.dangerousTotal), '评测检出的不当建议条数', 0, 1, false, e.dangerousTotal, 'number', e.dangerousTotalHasData)
     ],
     chat: [
-      makeItem('首字耗时 P95', c.firstTokenP95Seconds, fmtSec(c.firstTokenP95Seconds), '发起请求到首个有效内容块', 30, 60, false, c.firstTokenP95Seconds, 'bar'),
-      makeItem('回答耗时 P95 · 正常', c.answerP95SuccessSeconds, fmtSec(c.answerP95SuccessSeconds), '模型正常生成完整回答', 60, 120, false, c.answerP95SuccessSeconds, 'bar'),
-      makeItem('回答耗时 P95 · 降级', c.answerP95DegradedSeconds, fmtSec(c.answerP95DegradedSeconds), '模型失败后返回兜底回答', 5, 30, false, c.answerP95DegradedSeconds, 'bar'),
-      makeItem('问答降级率', c.degradeRate, fmtPct(c.degradeRate), '降级回答数 / 回答总数', 0.05, 0.15, false, c.degradeRate, 'ring'),
-      makeItem('问答降级次数', c.degradeCount, fmtCount(c.degradeCount), '模型失败或空内容次数', 0, 0, false, c.degradeCount, 'number')
+      makeItem('首字耗时 P95', c.firstTokenP95Seconds, fmtSec(c.firstTokenP95Seconds), '发起请求到首个有效内容块', 30, 60, false, c.firstTokenP95Seconds, 'bar', c.firstTokenP95SecondsHasData),
+      makeItem('回答耗时 P95 · 正常', c.answerP95SuccessSeconds, fmtSec(c.answerP95SuccessSeconds), '模型正常生成完整回答', 60, 120, false, c.answerP95SuccessSeconds, 'bar', c.answerP95SuccessSecondsHasData),
+      makeItem('回答耗时 P95 · 降级', c.answerP95DegradedSeconds, fmtSec(c.answerP95DegradedSeconds), '模型失败后返回兜底回答', 5, 30, false, c.answerP95DegradedSeconds, 'bar', c.answerP95DegradedSecondsHasData),
+      makeItem('问答降级率', c.degradeRate, fmtPct(c.degradeRate), '降级回答数 / 回答总数', 0.05, 0.15, false, c.degradeRate, 'ring', c.degradeRateHasData),
+      makeItem('问答降级次数', c.degradeCount, fmtCount(c.degradeCount), '模型失败或空内容次数', 0, 0, false, c.degradeCount, 'number', c.degradeCountHasData)
     ],
     rag: [
-      makeItem('检索耗时 P95', r.searchP95Seconds, fmtSec(r.searchP95Seconds), 'RAG 检索耗时', 2, 5, false, r.searchP95Seconds, 'bar'),
-      makeItem('检索降级 / 重排失败', r.fallbackRate, fmtPct(r.fallbackRate), '降级与重排失败次数 / 检索次数', 0.02, 0.05, false, r.fallbackRate, 'ring')
+      makeItem('检索耗时 P95', r.searchP95Seconds, fmtSec(r.searchP95Seconds), 'RAG 检索耗时', 2, 5, false, r.searchP95Seconds, 'bar', r.searchP95SecondsHasData),
+      makeItem('检索降级 / 重排失败', r.fallbackRate, fmtPct(r.fallbackRate), '降级与重排失败次数 / 检索次数', 0.02, 0.05, false, r.fallbackRate, 'ring', r.fallbackRateHasData)
     ],
     agent: [
-      makeItem('研判耗时 P95', a.requestP95Seconds, fmtSec(a.requestP95Seconds), '单次深度研判请求耗时', 60, 120, false, a.requestP95Seconds, 'bar'),
-      makeItem('工具失败率', a.toolFailureRate, fmtPct(a.toolFailureRate), '失败工具调用 / 工具调用总数', 0.05, 0.15, false, a.toolFailureRate, 'ring')
+      makeItem('研判耗时 P95', a.requestP95Seconds, fmtSec(a.requestP95Seconds), '单次深度研判请求耗时', 60, 120, false, a.requestP95Seconds, 'bar', a.requestP95SecondsHasData),
+      makeItem('工具失败率', a.toolFailureRate, fmtPct(a.toolFailureRate), '失败工具调用 / 工具调用总数', 0.05, 0.15, false, a.toolFailureRate, 'ring', a.toolFailureRateHasData)
     ]
   }
 })
 
-const stateText = level => ({ ok: '正常', warn: '关注', danger: '告警' }[level] || '—')
+const stateText = level => ({ ok: '正常', warn: '关注', danger: '告警', unknown: '无数据' }[level] || '—')
 const barWidth = item => `${item.ratio}%`
+
+const evalElapsedMs = computed(() => {
+  const last = metrics.value.eval?.lastRunAt
+  if (!last) return null
+  const date = new Date(last)
+  if (Number.isNaN(date.getTime())) return null
+  return Date.now() - date.getTime()
+})
+
+const evalFreshness = computed(() => {
+  const ms = evalElapsedMs.value
+  if (ms == null) return ''
+  if (ms < 0) return '时间待校准'
+  const minutes = Math.floor(ms / 60000)
+  if (minutes < 1) return '刚刚完成'
+  if (minutes < 60) return `${minutes} 分钟前`
+  const hours = Math.floor(minutes / 60)
+  if (hours < 24) return `${hours} 小时前`
+  return `${Math.floor(hours / 24)} 天前`
+})
 
 const loadMetrics = async () => {
   loading.value = true
@@ -233,12 +255,19 @@ const tick = () => {
   clock.value = new Date().toLocaleString('zh-CN', { hour12: false })
 }
 
+const REFRESH_INTERVAL = 30 * 1000
+let refreshTimer = null
+
 onMounted(() => {
   tick()
   timer = setInterval(tick, 1000)
   loadMetrics()
+  refreshTimer = setInterval(loadMetrics, REFRESH_INTERVAL)
 })
-onUnmounted(() => clearInterval(timer))
+onUnmounted(() => {
+  clearInterval(timer)
+  clearInterval(refreshTimer)
+})
 </script>
 
 <style scoped>
@@ -368,6 +397,14 @@ onUnmounted(() => clearInterval(timer))
 .lv-ok .number-value { color: var(--el-color-success); }
 .lv-warn .number-value { color: var(--el-color-warning); }
 .lv-danger .number-value { color: var(--el-color-danger); }
+
+/* 无数据：统一置灰，避免零值被误判为正常 */
+.lv-unknown .bar-value,
+.lv-unknown .ring-value,
+.lv-unknown .number-value { color: var(--el-text-color-placeholder); }
+.lv-unknown .bar-fill { background: var(--el-border-color-lighter); }
+.lv-unknown .ring { background: conic-gradient(var(--el-border-color) var(--pct, 0%), var(--el-border-color-lighter) 0); }
+.lv-unknown .mix-state { color: var(--el-text-color-secondary); background: var(--el-border-color-lighter); }
 
 .screen-foot { margin-top: 24px; text-align: center; font-size: 11px; color: var(--el-text-color-secondary); }
 </style>
