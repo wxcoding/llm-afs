@@ -25,11 +25,15 @@
 ## 界面预览
 
 <details>
-<summary>展开查看登录、首页、问答、深度研判、知识库、审核和案例页面</summary>
+<summary>展开查看登录、首页、运行监控、问答、深度研判、知识库、审核和案例页面</summary>
 
 | 登录 | 首页 |
 | :---: | :---: |
 | ![登录页](docs/images/login.png) | ![首页看板](docs/images/dashboard.png) |
+
+| 运行监控 |
+| :---: |
+| ![运行监控](docs/images/monitor.png) |
 
 | 智能问答 | 深度研判 Agent |
 | :---: | :---: |
@@ -80,6 +84,10 @@ docker compose up -d --build
 - **监控栈**：`docker compose -f docker-compose.yml -f docker-compose.monitoring.yml up -d`，Grafana 在 <http://localhost:3001>、Prometheus 在 <http://localhost:9091>，看板自动挂载。
 - **离线评测**：`POST /api/eval/rag/run` 触发，报告写入 `target/eval-reports`；召回率、危险建议数等同步为 Prometheus Gauge。
 - **定时评测**：设置 `EVAL_SCHEDULE_ENABLED=true` 后按 cron 自动执行（默认每天 03:00），可配置是否执行回答阶段与质量阈值。
+
+Grafana 看板预览：
+
+![Grafana 看板](docs/images/grafana.png)
 
 详细部署、监控排障与评测操作见 [deployment.md](deployment.md)。
 
