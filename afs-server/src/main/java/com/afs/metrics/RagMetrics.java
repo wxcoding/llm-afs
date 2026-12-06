@@ -147,14 +147,16 @@ public class RagMetrics {
     }
 
     /**
-     * 记录一次降级回答。
+     * 记录一次问答降级：模型调用失败或返回空内容，未生成模型回答，
+     * 改为返回兜底文案（如检索摘录、故障提示）的次数。
      *
-     * @param reason 降级原因，作为标签值
+     * @param reason 降级原因标签：empty_stream / model_unpurchased / model_auth /
+     *               model_rate_limited / model_timeout / model_http_&lt;status&gt; / model_error
      */
     public void recordChatDegraded(String reason) {
         chatDegradedCounters.computeIfAbsent(reason == null ? "unknown" : reason,
                 key -> Counter.builder("afs.chat.degraded")
-                        .description("聊天回答降级次数")
+                        .description("问答降级次数：模型失败或空内容后返回兜底回答")
                         .tag("reason", key)
                         .register(registry)).increment();
     }

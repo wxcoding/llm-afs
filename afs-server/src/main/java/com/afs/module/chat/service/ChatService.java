@@ -274,7 +274,7 @@ public class ChatService {
                     // 兜底：流结束但未产出任何有效内容（如思考型模型仅输出 reasoning_content、响应为空），
                     // 此时不会触发 onErrorResume，需在此降级，避免前端空白
                     .switchIfEmpty(Flux.defer(() -> {
-                        log.warn("AI 流结束但未收到有效内容，返回降级响应");
+                        log.warn("问答降级：模型返回空内容（如仅输出思考过程），原因标签=empty_stream, sessionId={}", sessionId);
                         answerDegraded.set(true);
                         ragMetrics.recordChatDegraded("empty_stream");
                         String fallback = buildDegradedAnswer(resolveDegradedMessage(null), excerptSources);
@@ -299,7 +299,9 @@ public class ChatService {
                     .onErrorResume(e -> {
                         logAiError(e);
                         answerDegraded.set(true);
-                        ragMetrics.recordChatDegraded(degradedReason(e));
+                        String reason = degradedReason(e);
+                        log.warn("问答降级：模型流式调用失败，原因标签={}, sessionId={}", reason, sessionId);
+                        ragMetrics.recordChatDegraded(reason);
                         recordChatDurationOnce(durationRecorded, aiStart, true);
                         String fallback = buildDegradedAnswer(resolveDegradedMessage(e), excerptSources);
                         saveAssistantMessage(sessionId, fallback, excerptSources, true);
@@ -308,7 +310,9 @@ public class ChatService {
         } catch (Exception e) {
             // 构建请求阶段失败同样降级
             logAiError(e);
-            ragMetrics.recordChatDegraded(degradedReason(e));
+            String reason = degradedReason(e);
+            log.warn("问答降级：模型请求构建失败，原因标签={}, sessionId={}", reason, sessionId);
+            ragMetrics.recordChatDegraded(reason);
             String fallback = buildDegradedAnswer(resolveDegradedMessage(e), excerptSources);
             saveAssistantMessage(sessionId, fallback, excerptSources, true);
             return degradedStream(fallback, excerptSources);
@@ -322,7 +326,7 @@ public class ChatService {
         }
     }
 
-    /** 将模型调用异常归类为可聚合的降级原因 */
+    /** 将模型调用异常归类为可聚合的降级原因（afs.chat.degraded 的 reason 标签） */
     private String degradedReason(Throwable e) {
         if (e instanceof WebClientResponseException httpError) {
             String body = httpError.getResponseBodyAsString();

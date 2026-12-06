@@ -214,6 +214,7 @@
               }
             ]
           },
+          "noValue": "0",
           "unit": "percentunit"
         },
         "overrides": []
@@ -246,14 +247,14 @@
             "uid": "prometheus"
           },
           "editorMode": "code",
-          "expr": "sum(rate(afs_chat_degraded_total[5m])) / clamp_min(sum(rate(afs_chat_duration_seconds_count[5m])), 0.001)",
+          "expr": "(sum(rate(afs_chat_degraded_total[5m])) or vector(0)) / clamp_min(sum(rate(afs_chat_duration_seconds_count[5m])), 0.001)",
           "instant": true,
-          "legendFormat": "降级率",
+          "legendFormat": "问答降级率",
           "range": false,
           "refId": "A"
         }
       ],
-      "title": "降级率",
+      "title": "问答降级率",
       "type": "stat"
     },
     {
