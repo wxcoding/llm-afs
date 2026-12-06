@@ -48,6 +48,52 @@
 
     <div class="workspace">
       <div class="col-main">
+        <!-- RAG 指标概览 -->
+        <section v-if="isAdmin" class="panel rag-panel">
+          <header class="panel-head">
+            <div>
+              <h2>RAG 效果概览</h2>
+              <p>问答与检索质量、评测结果一览</p>
+            </div>
+            <el-button link type="primary" @click="router.push('/monitor')">
+              查看完整指标
+              <el-icon><ArrowRight /></el-icon>
+            </el-button>
+          </header>
+
+          <div class="rag-gauges">
+            <div v-for="item in gaugeItems" :key="item.label" class="gauge-item">
+              <div class="gauge-head">
+                <span class="gauge-label">{{ item.label }}</span>
+                <span class="gauge-value" :class="item.level">{{ item.value }}</span>
+              </div>
+              <div class="gauge-track">
+                <span class="gauge-fill" :class="item.level" :style="{ width: item.ratio * 100 + '%' }"></span>
+                <span class="gauge-mark" :style="{ left: item.warnRatio * 100 + '%' }"></span>
+              </div>
+              <div class="gauge-hint">{{ item.hint }}</div>
+            </div>
+          </div>
+
+          <div class="rag-rings">
+            <div v-for="item in ringItems" :key="item.label" class="ring-item">
+              <div class="ring" :class="item.level" :style="{ '--pct': item.ratio * 100 + '%' }">
+                <span class="ring-value">{{ item.value }}</span>
+              </div>
+              <div class="ring-label">{{ item.label }}</div>
+              <div class="ring-hint">{{ item.hint }}</div>
+            </div>
+          </div>
+
+          <div class="rag-foot">
+            <span class="rag-source">
+              <el-icon><CircleCheck /></el-icon>
+              系统自动采集 · 口径为自启动以来累计
+            </span>
+            <span v-if="metricsCollectedAt" class="rag-time">快照 {{ metricsCollectedAt }}</span>
+          </div>
+        </section>
+
         <!-- 案例类型分布 -->
         <section class="panel">
           <header class="panel-head">
@@ -150,10 +196,10 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
-import { Search, Promotion, ArrowRight, Reading } from '@element-plus/icons-vue'
+import { Search, Promotion, ArrowRight, Reading, CircleCheck } from '@element-plus/icons-vue'
 import ShieldIcon from '@/components/common/ShieldIcon.vue'
 import { useUserStore } from '@/stores/user'
-import { getStats } from '@/api/stats'
+import { getStats, getMetrics } from '@/api/stats'
 import { getAllCases } from '@/api/cases'
 import { getAllKnowledge } from '@/api/knowledge'
 import { getScamTypeColor } from '@/utils/scamTypes'
@@ -168,11 +214,15 @@ const hotQuestions = [
 const router = useRouter()
 const userStore = useUserStore()
 
+const isAdmin = computed(() => userStore.isAdmin)
+
 const question = ref('')
 const loaded = ref(false)
 const stats = ref({ knowledgeCount: 0, caseCount: 0, messageCount: 0, sessionCount: 0 })
 const caseList = ref([])
 const knowledgeList = ref([])
+const runMetrics = ref({ chat: {}, rag: {}, eval: {} })
+const metricsCollectedAt = ref('')
 
 const greeting = computed(() => {
   const hour = new Date().getHours()
@@ -189,6 +239,59 @@ const metrics = computed(() => [
 ])
 
 const totalCases = computed(() => caseList.value.length)
+
+// RAG 能力快照：首字/回答/检索耗时、问答降级率、评测召回率、检索降级与重排失败
+// okLine=优秀线，warnLine=告警线；higherIsBetter 决定方向
+const ragLevel = (value, okLine, warnLine, higherIsBetter = false) => {
+  const num = Number(value) || 0
+  if (higherIsBetter) {
+    if (num >= okLine) return 'ok'
+    if (num >= warnLine) return 'warn'
+    return 'danger'
+  }
+  if (num > warnLine) return 'danger'
+  if (num > okLine) return 'warn'
+  return 'ok'
+}
+
+const percent = value => `${((Number(value) || 0) * 100).toFixed(1)}%`
+const seconds = value => `${(Number(value) || 0).toFixed(1)}s`
+
+// 耗时类：大数字 + 横向仪表条，填充比例按告警线归一化
+const gaugeItem = (label, value, warnLine, dangerLine, hint) => ({
+  label,
+  value: seconds(value),
+  hint,
+  level: ragLevel(value, warnLine, dangerLine),
+  ratio: Math.min(1, (Number(value) || 0) / dangerLine),
+  warnRatio: Math.min(1, warnLine / dangerLine)
+})
+
+// 比率类：圆环，越高越好的指标直接用原值填充，越低越好的按告警线归一化
+const ringItem = (label, value, display, hint, okLine, warnLine, higherIsBetter = false) => ({
+  label,
+  value: display,
+  hint,
+  level: ragLevel(value, okLine, warnLine, higherIsBetter),
+  ratio: Math.min(1, higherIsBetter ? (Number(value) || 0) : (Number(value) || 0) / (warnLine || 1))
+})
+
+const ragItems = computed(() => {
+  const chat = runMetrics.value.chat || {}
+  const rag = runMetrics.value.rag || {}
+  const e = runMetrics.value.eval || {}
+  return [
+    gaugeItem('首字耗时', chat.firstTokenP95Seconds, 30, 60, '发起请求到首个有效内容块 P95'),
+    gaugeItem('回答耗时', chat.answerP95SuccessSeconds, 60, 120, '模型整条回答生成 P95'),
+    gaugeItem('检索耗时', rag.searchP95Seconds, 2, 5, 'RAG 检索 P95'),
+    ringItem('问答降级率', chat.degradeRate, percent(chat.degradeRate), '模型失败转兜底回答的比例', 0.05, 0.15),
+    ringItem('检索降级 / 重排失败', rag.fallbackRate, percent(rag.fallbackRate), '降级与重排失败次数 / 检索次数', 0.02, 0.05),
+    ringItem('评测召回率', e.recallAtK, percent(e.recallAtK), '评测集 Top-K 主题命中比例', 0.9, 0.8, true)
+  ]
+})
+
+const gaugeItems = computed(() => ragItems.value.filter(item => item.warnRatio != null))
+const ringItems = computed(() => ragItems.value.filter(item => item.warnRatio == null))
 
 const typeColor = getScamTypeColor
 
@@ -243,7 +346,29 @@ const loadData = async () => {
   if (knowledgeRes.status === 'fulfilled' && knowledgeRes.value?.success) {
     knowledgeList.value = knowledgeRes.value.data || []
   }
+  if (isAdmin.value) {
+    try {
+      const metricsRes = await getMetrics()
+      if (metricsRes.success) {
+        runMetrics.value = {
+          chat: metricsRes.data?.chat || {},
+          rag: metricsRes.data?.rag || {},
+          eval: metricsRes.data?.eval || {}
+        }
+        metricsCollectedAt.value = formatTime(metricsRes.data?.collectedAt)
+      }
+    } catch (e) {
+      // 运行指标加载失败不影响首页其他内容
+    }
+  }
   loaded.value = true
+}
+
+const formatTime = value => {
+  if (!value) return ''
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return value
+  return date.toLocaleTimeString('zh-CN', { hour12: false })
 }
 
 onMounted(loadData)
@@ -670,10 +795,176 @@ onMounted(loadData)
   margin-top: 16px;
 }
 
+/* ========== RAG 效果概览（沿用首页 panel 柔和风格） ========== */
+.rag-panel {
+  /* 背景/边框/圆角/阴影均沿用 .panel，仅保留内部布局 */
+}
+
+/* 耗时：大数字 + 横向仪表条 */
+.rag-gauges {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+  margin-bottom: 18px;
+}
+
+.gauge-item {
+  padding: 2px 4px;
+}
+
+.gauge-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.gauge-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--brand-text-main);
+}
+
+.gauge-value {
+  font-size: 26px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.gauge-value.ok { color: var(--el-color-success); }
+.gauge-value.warn { color: var(--el-color-warning); }
+.gauge-value.danger { color: var(--el-color-danger); }
+
+.gauge-track {
+  position: relative;
+  height: 7px;
+  margin-top: 8px;
+  border-radius: 4px;
+  background: var(--el-border-color-lighter);
+  overflow: visible;
+}
+
+.gauge-fill {
+  display: block;
+  height: 100%;
+  border-radius: 4px;
+  transition: width 0.6s;
+}
+
+.gauge-fill.ok { background: var(--el-color-success); }
+.gauge-fill.warn { background: var(--el-color-warning); }
+.gauge-fill.danger { background: var(--el-color-danger); }
+
+.gauge-mark {
+  position: absolute;
+  top: -3px;
+  width: 2px;
+  height: 13px;
+  background: var(--el-text-color-secondary);
+  border-radius: 1px;
+}
+
+.gauge-hint {
+  margin-top: 6px;
+  font-size: 11px;
+  color: var(--brand-text-sub);
+  line-height: 1.4;
+}
+
+/* 比率：圆环 */
+.rag-rings {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  padding-top: 14px;
+  border-top: 1px solid var(--el-border-color-lighter);
+}
+
+.ring-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+.ring {
+  position: relative;
+  width: 82px;
+  height: 82px;
+  border-radius: 50%;
+  background: conic-gradient(var(--ring-color, var(--el-color-primary)) var(--pct, 0%), var(--el-border-color-lighter) 0);
+  display: grid;
+  place-items: center;
+}
+
+.ring::before {
+  content: '';
+  position: absolute;
+  inset: 8px;
+  border-radius: 50%;
+  background: var(--el-bg-color-overlay);
+}
+
+.ring.ok { --ring-color: var(--el-color-success); }
+.ring.warn { --ring-color: var(--el-color-warning); }
+.ring.danger { --ring-color: var(--el-color-danger); }
+
+.ring-value {
+  position: relative;
+  z-index: 1;
+  font-size: 15px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--el-text-color-primary);
+}
+
+.ring-label {
+  margin-top: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--brand-text-main);
+}
+
+.ring-hint {
+  margin-top: 4px;
+  font-size: 11px;
+  color: var(--brand-text-sub);
+  line-height: 1.4;
+}
+
+.rag-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--el-border-color-lighter);
+  font-size: 11px;
+  color: var(--brand-text-sub);
+}
+
+.rag-source {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--el-color-success);
+}
+
+.rag-time {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
 /* ========== 响应式 ========== */
 @media (max-width: 1100px) {
   .workspace {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .rag-gauges,
+  .rag-rings {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
   .metric-strip {
@@ -706,6 +997,20 @@ onMounted(loadData)
   .ask-btn {
     width: 100%;
     justify-content: center;
+  }
+
+  .rag-gauges,
+  .rag-rings {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .gauge-value {
+    font-size: 22px;
+  }
+
+  .rag-foot {
+    flex-direction: column;
+    align-items: flex-start;
   }
 
   .metric-strip {

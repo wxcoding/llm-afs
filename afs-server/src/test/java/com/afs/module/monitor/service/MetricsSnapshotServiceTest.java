@@ -40,6 +40,10 @@ class MetricsSnapshotServiceTest {
         assertEquals(0.0, chat.get("degradeRate"));
         assertEquals(0.0, chat.get("degradeCount"));
 
+        Map<?, ?> rag = (Map<?, ?>) snapshot.get("rag");
+        assertEquals(0.0, rag.get("searchP95Seconds"));
+        assertEquals(0.0, rag.get("fallbackRate"));
+
         Map<?, ?> agent = (Map<?, ?>) snapshot.get("agent");
         assertEquals(0.0, agent.get("requestP95Seconds"));
         assertEquals(0.0, agent.get("toolFailureRate"));
@@ -81,6 +85,17 @@ class MetricsSnapshotServiceTest {
 
         Map<?, ?> agent = (Map<?, ?>) service.getSnapshot().get("agent");
         assertEquals(0.5, (Double) agent.get("toolFailureRate"), 0.001);
+    }
+
+    @Test
+    void ragFallbackRateCombinesFallbackAndRerankFailure() {
+        Timer.builder("afs.rag.search").tag("strategy", "hybrid").register(registry).record(Duration.ofMillis(100));
+        Timer.builder("afs.rag.search").tag("strategy", "hybrid").register(registry).record(Duration.ofMillis(100));
+        Counter.builder("afs.rag.fallback").register(registry).increment();
+        Counter.builder("afs.rerank.failure").tag("provider", "dashscope").register(registry).increment();
+
+        Map<?, ?> rag = (Map<?, ?>) service.getSnapshot().get("rag");
+        assertEquals(1.0, (Double) rag.get("fallbackRate"), 0.001);
     }
 
     @Test

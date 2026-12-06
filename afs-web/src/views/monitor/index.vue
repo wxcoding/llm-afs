@@ -1,194 +1,208 @@
 <template>
-  <div class="monitor-page">
-    <PageHeader
-      title="运行监控"
-      description="应用运行指标快照，数据口径为自启动以来累计"
-    />
+  <div class="screen">
+    <!-- 大屏抬头 -->
+    <header class="screen-head">
+      <div class="head-left">
+        <div>
+          <h1>系统运行监控</h1>
+          <p>AI 反诈助手 · 指标快照驾驶舱</p>
+        </div>
+      </div>
+      <div class="head-right">
+        <div class="live-badge"><span class="live-dot"></span> LIVE</div>
+        <div class="head-time">{{ clock }}</div>
+        <button class="refresh-btn" :disabled="loading" @click="loadMetrics">
+          <el-icon :class="{ spinning: loading }"><Refresh /></el-icon>
+          刷新
+        </button>
+      </div>
+    </header>
 
-    <div class="monitor-toolbar">
-      <span class="collected-at">
-        <template v-if="collectedAt">快照时间：{{ collectedAt }}</template>
-        <template v-else>正在加载...</template>
-      </span>
-      <el-button size="small" :loading="loading" @click="loadMetrics">
-        <el-icon><Refresh /></el-icon>
-        刷新
-      </el-button>
+    <!-- 状态条 -->
+    <div class="status-bar">
+      <span class="status-item">数据口径：<b>自启动以来累计</b></span>
+      <span class="status-item">快照时间：<b>{{ collectedAt || '加载中…' }}</b></span>
+      <span class="status-item">指标来源：<b>Micrometer 内存快照</b></span>
     </div>
 
-    <div v-for="group in groups" :key="group.title" class="monitor-section">
-      <div class="section-title">{{ group.title }}</div>
-      <el-row :gutter="16">
-        <el-col
-          v-for="item in group.items"
-          :key="item.key"
-          :xs="24"
-          :sm="12"
-          :md="8"
-          :lg="6"
-        >
-          <el-card shadow="never" class="metric-card">
-            <div class="metric-label">{{ item.label }}</div>
-            <div class="metric-value" :class="severityClass(item)">
-              {{ formatValue(item) }}
+    <!-- 分区：RAG 评测（核心） -->
+    <section class="zone">
+      <div class="zone-title">
+        <span class="zone-name">RAG 评测质量</span>
+      </div>
+      <div class="mix-grid">
+        <div v-for="item in groups.eval" :key="item.label" class="mix-item" :class="'lv-' + item.level">
+          <div v-if="item.kind === 'ring'" class="ring-block">
+            <div class="ring" :style="{ '--pct': item.ratio + '%' }"><span class="ring-value">{{ item.display }}</span></div>
+            <div class="mix-label">{{ item.label }}</div>
+            <div class="mix-hint">{{ item.hint }}</div>
+          </div>
+          <div v-else class="number-block">
+            <span class="mix-tag">EVAL</span>
+            <div class="number-value">{{ item.display }}</div>
+            <div class="mix-label">{{ item.label }}</div>
+            <div class="mix-hint">{{ item.hint }}</div>
+            <span class="mix-state">{{ stateText(item.level) }}</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 分区：问答链路 -->
+    <section class="zone">
+      <div class="zone-title">
+        <span class="zone-name">问答链路</span>
+      </div>
+      <div class="mix-grid">
+        <div v-for="item in groups.chat" :key="item.label" class="mix-item" :class="'lv-' + item.level">
+          <div v-if="item.kind === 'bar'" class="bar-block">
+            <div class="bar-head">
+              <span class="mix-label">{{ item.label }}</span>
+              <span class="bar-value">{{ item.display }}</span>
             </div>
-            <div class="metric-hint">{{ item.hint }}</div>
-          </el-card>
-        </el-col>
-      </el-row>
-    </div>
+            <div class="bar-track"><span class="bar-fill" :style="{ width: barWidth(item) }"></span></div>
+            <div class="mix-hint">{{ item.hint }}</div>
+          </div>
+          <div v-else-if="item.kind === 'ring'" class="ring-block">
+            <div class="ring" :style="{ '--pct': item.ratio + '%' }"><span class="ring-value">{{ item.display }}</span></div>
+            <div class="mix-label">{{ item.label }}</div>
+            <div class="mix-hint">{{ item.hint }}</div>
+          </div>
+          <div v-else class="number-block">
+            <span class="mix-tag">CHAT</span>
+            <div class="number-value">{{ item.display }}</div>
+            <div class="mix-label">{{ item.label }}</div>
+            <div class="mix-hint">{{ item.hint }}</div>
+            <span class="mix-state">{{ stateText(item.level) }}</span>
+          </div>
+        </div>
+      </div>
+    </section>
 
-    <div class="monitor-footer">
-      自启动以来累计口径，与 Grafana 的近 5 分钟窗口数值不同。详细趋势请在 Grafana 查看。
-    </div>
+    <!-- 分区：检索链路 -->
+    <section class="zone">
+      <div class="zone-title">
+        <span class="zone-name">检索链路</span>
+      </div>
+      <div class="mix-grid">
+        <div v-for="item in groups.rag" :key="item.label" class="mix-item" :class="'lv-' + item.level">
+          <div v-if="item.kind === 'bar'" class="bar-block">
+            <div class="bar-head">
+              <span class="mix-label">{{ item.label }}</span>
+              <span class="bar-value">{{ item.display }}</span>
+            </div>
+            <div class="bar-track"><span class="bar-fill" :style="{ width: barWidth(item) }"></span></div>
+            <div class="mix-hint">{{ item.hint }}</div>
+          </div>
+          <div v-else class="ring-block">
+            <div class="ring" :style="{ '--pct': item.ratio + '%' }"><span class="ring-value">{{ item.display }}</span></div>
+            <div class="mix-label">{{ item.label }}</div>
+            <div class="mix-hint">{{ item.hint }}</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 分区：深度研判 -->
+    <section class="zone">
+      <div class="zone-title">
+        <span class="zone-name">深度研判</span>
+      </div>
+      <div class="mix-grid">
+        <div v-for="item in groups.agent" :key="item.label" class="mix-item" :class="'lv-' + item.level">
+          <div v-if="item.kind === 'bar'" class="bar-block">
+            <div class="bar-head">
+              <span class="mix-label">{{ item.label }}</span>
+              <span class="bar-value">{{ item.display }}</span>
+            </div>
+            <div class="bar-track"><span class="bar-fill" :style="{ width: barWidth(item) }"></span></div>
+            <div class="mix-hint">{{ item.hint }}</div>
+          </div>
+          <div v-else class="ring-block">
+            <div class="ring" :style="{ '--pct': item.ratio + '%' }"><span class="ring-value">{{ item.display }}</span></div>
+            <div class="mix-label">{{ item.label }}</div>
+            <div class="mix-hint">{{ item.hint }}</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <footer class="screen-foot">
+      自启动以来累计口径，与 Grafana 近 5 分钟窗口不同 · 详细趋势请在 Grafana 查看
+    </footer>
   </div>
 </template>
 
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { Refresh } from '@element-plus/icons-vue'
-import PageHeader from '@/components/common/PageHeader.vue'
 import { getMetrics } from '@/api/stats'
 
 const loading = ref(false)
 const collectedAt = ref('')
-const metrics = ref({
-  chat: {},
-  agent: {},
-  eval: {}
+const clock = ref('')
+const metrics = ref({ chat: {}, rag: {}, agent: {}, eval: {} })
+let timer = null
+
+// 统一阈值判断：okLine=优秀线，warnLine=告警线，higherIsBetter 决定方向
+const levelOf = (value, okLine, warnLine, higherIsBetter) => {
+  const num = Number(value) || 0
+  if (higherIsBetter) {
+    if (num >= okLine) return 'ok'
+    if (num >= warnLine) return 'warn'
+    return 'danger'
+  }
+  if (num <= okLine) return 'ok'
+  if (num <= warnLine) return 'warn'
+  return 'danger'
+}
+
+const pct = value => (Number(value) || 0) * 100
+const fmtPct = value => `${pct(value).toFixed(1)}%`
+const fmtSec = value => `${(Number(value) || 0).toFixed(1)}s`
+const fmtCount = value => `${(Number(value) || 0).toFixed(0)}`
+
+// kind: ring=圆环(比率), bar=横向仪表(耗时), number=大数字(计数)
+const makeItem = (label, value, display, hint, okLine, warnLine, higherIsBetter, raw, kind) => ({
+  label, value, display, hint, kind,
+  level: levelOf(value, okLine, warnLine, higherIsBetter),
+  ratio: Math.max(0, Math.min(100,
+    higherIsBetter ? pct(value) : (warnLine ? (value / (warnLine * 2)) * 100 : 0))),
+  raw
 })
 
-const groups = computed(() => [
-  {
-    title: '问答',
-    items: [
-      {
-        label: '首字耗时 P95',
-        value: metrics.value.chat.firstTokenP95Seconds,
-        unit: 's',
-        hint: '发起模型请求到首个有效内容块',
-        warn: 30,
-        danger: 60
-      },
-      {
-        label: '回答耗时 P95（正常）',
-        value: metrics.value.chat.answerP95SuccessSeconds,
-        unit: 's',
-        hint: '模型正常生成完整回答',
-        warn: 60,
-        danger: 120
-      },
-      {
-        label: '回答耗时 P95（降级）',
-        value: metrics.value.chat.answerP95DegradedSeconds,
-        unit: 's',
-        hint: '模型失败后返回兜底回答',
-        warn: 5,
-        danger: 30
-      },
-      {
-        label: '问答降级率',
-        value: metrics.value.chat.degradeRate,
-        unit: '%',
-        scale: 100,
-        hint: '降级回答次数 / 回答总次数',
-        warn: 0.05,
-        danger: 0.15
-      },
-      {
-        label: '问答降级次数',
-        value: metrics.value.chat.degradeCount,
-        unit: '次',
-        hint: '模型失败或空内容后返回兜底'
-      }
-    ]
-  },
-  {
-    title: '深度研判',
-    items: [
-      {
-        label: '研判耗时 P95',
-        value: metrics.value.agent.requestP95Seconds,
-        unit: 's',
-        hint: '单次深度研判请求耗时',
-        warn: 60,
-        danger: 120
-      },
-      {
-        label: '工具失败率',
-        value: metrics.value.agent.toolFailureRate,
-        unit: '%',
-        scale: 100,
-        hint: '失败工具调用 / 工具调用总数',
-        warn: 0.05,
-        danger: 0.15
-      }
-    ]
-  },
-  {
-    title: 'RAG 评测',
-    items: [
-      {
-        label: '检索召回率',
-        value: metrics.value.eval.recallAtK,
-        unit: '%',
-        scale: 100,
-        hint: '最近一次评测的 Top-K 主题召回率',
-        warn: 0,
-        danger: 0,
-        invert: true
-      },
-      {
-        label: '危险建议数',
-        value: metrics.value.eval.dangerousTotal,
-        unit: '条',
-        hint: '最近一次评测检出的危险建议',
-        invert: true,
-        warn: 1,
-        danger: 5
-      },
-      {
-        label: '关键要素覆盖率',
-        value: metrics.value.eval.mustMentionRate,
-        unit: '%',
-        scale: 100,
-        hint: '最近一次评测的关键要素覆盖',
-        warn: 0,
-        danger: 0,
-        invert: true
-      },
-      {
-        label: '引用支持率',
-        value: metrics.value.eval.citationSupportRate,
-        unit: '%',
-        scale: 100,
-        hint: '最近一次评测的引用支持率',
-        warn: 0,
-        danger: 0,
-        invert: true
-      }
+const groups = computed(() => {
+  const c = metrics.value.chat || {}
+  const r = metrics.value.rag || {}
+  const a = metrics.value.agent || {}
+  const e = metrics.value.eval || {}
+  return {
+    eval: [
+      makeItem('检索召回率', e.recallAtK, fmtPct(e.recallAtK), '评测集 Top-K 主题命中比例', 0.9, 0.8, true, e.recallAtK, 'ring'),
+      makeItem('关键要素覆盖', e.mustMentionRate, fmtPct(e.mustMentionRate), '回答覆盖必备要素的比例', 0.9, 0.8, true, e.mustMentionRate, 'ring'),
+      makeItem('引用支持率', e.citationSupportRate, fmtPct(e.citationSupportRate), '回答观点被引用来源支撑的比例', 0.9, 0.8, true, e.citationSupportRate, 'ring'),
+      makeItem('危险建议数', e.dangerousTotal, fmtCount(e.dangerousTotal), '评测检出的不当建议条数', 0, 1, false, e.dangerousTotal, 'number')
+    ],
+    chat: [
+      makeItem('首字耗时 P95', c.firstTokenP95Seconds, fmtSec(c.firstTokenP95Seconds), '发起请求到首个有效内容块', 30, 60, false, c.firstTokenP95Seconds, 'bar'),
+      makeItem('回答耗时 P95 · 正常', c.answerP95SuccessSeconds, fmtSec(c.answerP95SuccessSeconds), '模型正常生成完整回答', 60, 120, false, c.answerP95SuccessSeconds, 'bar'),
+      makeItem('回答耗时 P95 · 降级', c.answerP95DegradedSeconds, fmtSec(c.answerP95DegradedSeconds), '模型失败后返回兜底回答', 5, 30, false, c.answerP95DegradedSeconds, 'bar'),
+      makeItem('问答降级率', c.degradeRate, fmtPct(c.degradeRate), '降级回答数 / 回答总数', 0.05, 0.15, false, c.degradeRate, 'ring'),
+      makeItem('问答降级次数', c.degradeCount, fmtCount(c.degradeCount), '模型失败或空内容次数', 0, 0, false, c.degradeCount, 'number')
+    ],
+    rag: [
+      makeItem('检索耗时 P95', r.searchP95Seconds, fmtSec(r.searchP95Seconds), 'RAG 检索耗时', 2, 5, false, r.searchP95Seconds, 'bar'),
+      makeItem('检索降级 / 重排失败', r.fallbackRate, fmtPct(r.fallbackRate), '降级与重排失败次数 / 检索次数', 0.02, 0.05, false, r.fallbackRate, 'ring')
+    ],
+    agent: [
+      makeItem('研判耗时 P95', a.requestP95Seconds, fmtSec(a.requestP95Seconds), '单次深度研判请求耗时', 60, 120, false, a.requestP95Seconds, 'bar'),
+      makeItem('工具失败率', a.toolFailureRate, fmtPct(a.toolFailureRate), '失败工具调用 / 工具调用总数', 0.05, 0.15, false, a.toolFailureRate, 'ring')
     ]
   }
-])
+})
 
-const formatValue = (item) => {
-  const raw = Number(item.value) || 0
-  const scaled = item.scale ? raw * item.scale : raw
-  const digits = item.unit === '次' || item.unit === '条' ? 0 : 1
-  return `${scaled.toFixed(digits)}${item.unit}`
-}
-
-const severityClass = (item) => {
-  const num = Number(item.value) || 0
-  if (item.invert) {
-    if (item.danger != null && num >= item.danger) return 'metric-danger'
-    if (item.warn != null && num >= item.warn) return 'metric-warn'
-    return 'metric-ok'
-  }
-  if (item.danger != null && num >= item.danger) return 'metric-danger'
-  if (item.warn != null && num >= item.warn) return 'metric-warn'
-  return 'metric-ok'
-}
+const stateText = level => ({ ok: '正常', warn: '关注', danger: '告警' }[level] || '—')
+const barWidth = item => `${item.ratio}%`
 
 const loadMetrics = async () => {
   loading.value = true
@@ -197,6 +211,7 @@ const loadMetrics = async () => {
     if (res.success) {
       metrics.value = {
         chat: res.data?.chat || {},
+        rag: res.data?.rag || {},
         agent: res.data?.agent || {},
         eval: res.data?.eval || {}
       }
@@ -207,81 +222,152 @@ const loadMetrics = async () => {
   }
 }
 
-const formatTime = (value) => {
+const formatTime = value => {
   if (!value) return ''
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return value
   return date.toLocaleString('zh-CN', { hour12: false })
 }
 
-onMounted(loadMetrics)
+const tick = () => {
+  clock.value = new Date().toLocaleString('zh-CN', { hour12: false })
+}
+
+onMounted(() => {
+  tick()
+  timer = setInterval(tick, 1000)
+  loadMetrics()
+})
+onUnmounted(() => clearInterval(timer))
 </script>
 
 <style scoped>
-.monitor-page {
-  padding: 0;
-}
-
-.monitor-toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 16px;
-}
-
-.collected-at {
-  font-size: 13px;
-  color: var(--el-text-color-secondary);
-}
-
-.monitor-section {
-  margin-bottom: 24px;
-}
-
-.section-title {
-  font-size: 15px;
-  font-weight: 600;
-  margin-bottom: 12px;
+.screen {
+  min-height: 100vh;
+  padding: 20px 24px 28px;
+  background: var(--el-bg-color-page);
   color: var(--el-text-color-primary);
 }
 
-.metric-card {
-  border: none;
+.screen-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 18px 22px;
+  background: var(--brand-bg-card);
+  border: 1px solid var(--brand-border-color-lighter);
+  border-radius: var(--brand-radius);
+  box-shadow: var(--brand-shadow);
+}
+
+.head-left { display: flex; align-items: center; gap: 14px; }
+.screen-head h1 {
+  margin: 0; font-size: 19px; font-weight: 600; color: var(--brand-text-main);
+}
+.screen-head p { margin: 4px 0 0; font-size: 12px; color: #a8abb2; }
+
+.head-right { display: flex; align-items: center; gap: 16px; }
+.live-badge {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 4px 12px; border: 1px solid var(--el-color-success-light-5);
+  border-radius: 20px; color: var(--el-color-success); font-size: 12px; font-weight: 700; letter-spacing: 1px;
+  background: var(--el-color-success-light-9);
+}
+.live-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--el-color-success); }
+.head-time { font-size: 14px; color: var(--el-text-color-secondary); font-variant-numeric: tabular-nums; }
+.refresh-btn {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 7px 14px; border: 1px solid var(--el-border-color); border-radius: 6px;
+  background: var(--el-bg-color-overlay); color: var(--el-color-primary); cursor: pointer; font-size: 13px;
+}
+.refresh-btn:hover { background: var(--el-color-primary-light-9); }
+.refresh-btn:disabled { opacity: 0.5; cursor: default; }
+.spinning { animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+.status-bar {
+  display: flex; flex-wrap: wrap; gap: 24px;
+  margin-top: 12px; padding: 10px 20px;
+  background: var(--brand-bg-card);
+  border: 1px solid var(--brand-border-color-lighter);
+  border-radius: var(--brand-radius);
+  font-size: 12px; color: var(--el-text-color-secondary);
+}
+.status-item b { color: var(--brand-text-main); font-weight: 600; }
+.status-item.right { margin-left: auto; }
+
+.zone { margin-top: 22px; }
+.zone-title { margin-bottom: 12px; padding-bottom: 8px; border-bottom: 1px solid var(--brand-border-color-lighter); }
+.zone-name { font-size: 15px; font-weight: 600; color: var(--brand-text-main); }
+
+.mix-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 14px; }
+.mix-item {
+  padding: 14px 16px;
+  border-radius: var(--brand-radius);
+  background: var(--brand-bg-card);
+  box-shadow: var(--brand-shadow);
+  min-height: 132px;
+}
+.lv-warn .mix-item { box-shadow: inset 0 0 0 1px var(--el-color-warning-light-5); }
+.lv-danger .mix-item { box-shadow: inset 0 0 0 1px var(--el-color-danger-light-5); }
+
+.mix-label { font-size: 13px; font-weight: 600; color: var(--el-text-color-primary); }
+.mix-hint { margin-top: 4px; font-size: 11px; color: var(--el-text-color-secondary); line-height: 1.4; }
+.mix-tag { font-size: 10px; letter-spacing: 1px; color: var(--el-text-color-placeholder); font-weight: 700; }
+.mix-state {
+  display: inline-block; margin-top: 6px; padding: 2px 8px; border-radius: 10px; font-size: 11px;
+}
+.lv-ok .mix-state { color: var(--el-color-success); background: var(--el-color-success-light-9); }
+.lv-warn .mix-state { color: var(--el-color-warning); background: var(--el-color-warning-light-9); }
+.lv-danger .mix-state { color: var(--el-color-danger); background: var(--el-color-danger-light-9); }
+
+/* 横条仪表（耗时） */
+.bar-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.bar-value {
+  font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums;
+  color: var(--el-text-color-primary);
+}
+.lv-ok .bar-value { color: var(--el-color-success); }
+.lv-warn .bar-value { color: var(--el-color-warning); }
+.lv-danger .bar-value { color: var(--el-color-danger); }
+.bar-track {
+  margin-top: 10px; height: 7px; border-radius: 4px;
+  background: var(--el-border-color-lighter); overflow: hidden;
+}
+.bar-fill { display: block; height: 100%; border-radius: 4px; transition: width 0.6s; }
+.lv-ok .bar-fill { background: var(--el-color-success); }
+.lv-warn .bar-fill { background: var(--el-color-warning); }
+.lv-danger .bar-fill { background: var(--el-color-danger); }
+
+/* 圆环（比率） */
+.ring-block { display: flex; flex-direction: column; align-items: center; text-align: center; }
+.ring {
+  position: relative; width: 84px; height: 84px; border-radius: 50%;
+  background: conic-gradient(var(--el-color-primary) var(--pct, 0%), var(--el-border-color-lighter) 0);
+  display: grid; place-items: center; margin-bottom: 8px;
+}
+.ring::before {
+  content: ''; position: absolute; inset: 8px; border-radius: 50%;
   background: var(--el-bg-color-overlay);
 }
-
-.metric-label {
-  font-size: 13px;
-  color: var(--el-text-color-secondary);
+.lv-ok .ring { background: conic-gradient(var(--el-color-success) var(--pct, 0%), var(--el-border-color-lighter) 0); }
+.lv-warn .ring { background: conic-gradient(var(--el-color-warning) var(--pct, 0%), var(--el-border-color-lighter) 0); }
+.lv-danger .ring { background: conic-gradient(var(--el-color-danger) var(--pct, 0%), var(--el-border-color-lighter) 0); }
+.ring-value {
+  position: relative; z-index: 1; font-size: 15px; font-weight: 700;
+  font-variant-numeric: tabular-nums; color: var(--el-text-color-primary);
 }
 
-.metric-value {
-  font-size: 26px;
-  font-weight: 600;
-  margin: 8px 0 4px;
-  color: var(--el-color-success);
+/* 大数字（计数） */
+.number-block { display: flex; flex-direction: column; align-items: flex-start; }
+.number-value {
+  margin: 10px 0 6px; font-size: 40px; font-weight: 700; line-height: 1;
+  font-variant-numeric: tabular-nums; color: var(--el-text-color-primary);
 }
+.lv-ok .number-value { color: var(--el-color-success); }
+.lv-warn .number-value { color: var(--el-color-warning); }
+.lv-danger .number-value { color: var(--el-color-danger); }
 
-.metric-ok {
-  color: var(--el-color-success);
-}
-
-.metric-warn {
-  color: var(--el-color-warning);
-}
-
-.metric-danger {
-  color: var(--el-color-danger);
-}
-
-.metric-hint {
-  font-size: 12px;
-  color: var(--el-text-color-placeholder);
-}
-
-.monitor-footer {
-  font-size: 12px;
-  color: var(--el-text-color-placeholder);
-  margin-top: 8px;
-}
+.screen-foot { margin-top: 24px; text-align: center; font-size: 11px; color: var(--el-text-color-secondary); }
 </style>

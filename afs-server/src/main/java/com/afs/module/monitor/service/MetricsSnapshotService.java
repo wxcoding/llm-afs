@@ -49,6 +49,11 @@ public class MetricsSnapshotService {
         chat.put("degradeCount", counterSum("afs.chat.degraded"));
         result.put("chat", chat);
 
+        Map<String, Object> rag = new LinkedHashMap<>();
+        rag.put("searchP95Seconds", timerP95("afs.rag.search"));
+        rag.put("fallbackRate", ragFallbackRate());
+        result.put("rag", rag);
+
         Map<String, Object> agent = new LinkedHashMap<>();
         agent.put("requestP95Seconds", timerP95("afs.agent.request"));
         agent.put("toolFailureRate", toolFailureRate());
@@ -70,6 +75,13 @@ public class MetricsSnapshotService {
         double degraded = counterSum("afs.chat.degraded");
         double total = timerCount("afs.chat.duration");
         return total == 0 ? 0.0 : degraded / total;
+    }
+
+    /** 检索降级/重排失败速率：(降级次数 + 重排失败次数) / 检索总次数，无样本时为 0 */
+    private double ragFallbackRate() {
+        double failure = counterSum("afs.rag.fallback") + counterSum("afs.rerank.failure");
+        double total = timerCount("afs.rag.search");
+        return total == 0 ? 0.0 : failure / total;
     }
 
     /** Agent 工具失败率：失败次数 / 工具调用总次数，无样本时为 0 */
