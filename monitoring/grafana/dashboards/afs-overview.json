@@ -639,6 +639,7 @@
             }
           },
           "decimals": 2,
+          "noValue": "0",
           "unit": "percentunit"
         },
         "overrides": []
@@ -668,7 +669,7 @@
             "uid": "prometheus"
           },
           "editorMode": "code",
-          "expr": "sum by (tool) (rate(afs_agent_tool_seconds_count{result=\"failure\"}[5m])) / clamp_min(sum by (tool) (rate(afs_agent_tool_seconds_count[5m])), 0.001)",
+          "expr": "(sum by (tool) (rate(afs_agent_tool_seconds_count{result=\"failure\"}[5m])) or 0 * sum by (tool) (rate(afs_agent_tool_seconds_count[5m]))) / clamp_min(sum by (tool) (rate(afs_agent_tool_seconds_count[5m])), 0.001)",
           "legendFormat": "{{tool}}",
           "range": true,
           "refId": "A"

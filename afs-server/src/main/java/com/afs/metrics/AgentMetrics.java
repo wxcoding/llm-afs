@@ -59,6 +59,7 @@ public class AgentMetrics {
                         key -> Timer.builder("afs.agent.request")
                                 .description("深度研判请求耗时")
                                 .tag("result", key)
+                                .publishPercentileHistogram()
                                 .register(registry))
                 .record(millis, TimeUnit.MILLISECONDS);
     }
