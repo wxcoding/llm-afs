@@ -258,7 +258,7 @@ const loadVectorStats = async () => {
       vectorStats.value = res.data || {}
     }
   } catch (e) {
-    // 拦截器已统一提示错误
+    console.error('加载知识库向量化统计失败', e)
   }
 }
 
@@ -277,10 +277,10 @@ const loadKnowledge = async () => {
         pageData.value = { list: res.data || [], total: (res.data || []).length }
         // 只在有向量化中的条目时才启动轮询
         if (isInProgress.value) vectorPolling.start()
-        loadVectorStats()
       }
     } finally {
       loading.value = false
+      loadVectorStats()
     }
     return
   }
@@ -301,10 +301,10 @@ const loadKnowledge = async () => {
       pageData.value = res.data || { list: [], total: 0 }
       // 只在有向量化中的条目时才启动轮询
       if (isInProgress.value) vectorPolling.start()
-      loadVectorStats()
     }
   } finally {
     loading.value = false
+    loadVectorStats()
   }
 }
 
@@ -533,6 +533,7 @@ onMounted(async () => {
   // 先从 URL 恢复分页 + 筛选，再加载；initializing 期间 watch 跳过
   restoreFromUrl()
   initializing.value = false
+  loadVectorStats()
   try {
     await loadKnowledge()
   } catch (e) {
