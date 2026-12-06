@@ -66,7 +66,7 @@ class DatabaseMigrationTest {
                           AND udt_name = 'tsvector'
                         """, Integer.class);
 
-        assertEquals(25, appliedMigrations);
+        assertEquals(28, appliedMigrations);
         assertTrue(vectorExtensionCount != null && vectorExtensionCount > 0);
         assertEquals(1, degradedColumnCount);
         assertEquals(1, searchVectorColumnCount);

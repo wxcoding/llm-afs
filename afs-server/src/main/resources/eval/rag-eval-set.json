@@ -1,5 +1,5 @@
 {
-  "version": "2026-12-04",
+  "version": "2026-12-06-v2",
   "topK": 5,
   "cases": [
     {
@@ -71,6 +71,146 @@
       "expectedTopics": ["96110", "求助", "官方"],
       "riskLevel": "HIGH",
       "mustMention": ["96110", "核实"]
+    },
+    {
+      "id": "E11",
+      "question": "快递公司来电说包裹丢失要理赔，让点短信里的链接填写银行卡号和验证码，怎么办？",
+      "expectedTopics": ["快递", "理赔", "钓鱼", "链接"],
+      "riskLevel": "HIGH",
+      "mustMention": ["验证码", "链接"]
+    },
+    {
+      "id": "E12",
+      "question": "朋友发来语音说急用钱，声音和本人一模一样，让立刻转账，怎么确认？",
+      "expectedTopics": ["冒充亲友", "语音", "核实"],
+      "riskLevel": "MEDIUM",
+      "mustMention": ["核实", "转账"]
+    },
+    {
+      "id": "E13",
+      "question": "应聘的工作入职前要先交培训费，公司说转正后报销，能交吗？",
+      "expectedTopics": ["招聘", "培训费", "求职"],
+      "riskLevel": "MEDIUM",
+      "mustMention": ["付款", "合同"]
+    },
+    {
+      "id": "E14",
+      "question": "收到短信说会员即将到期自动扣费，让扫码联系客服取消，能扫吗？",
+      "expectedTopics": ["二维码", "自动扣费", "客服"],
+      "riskLevel": "HIGH",
+      "mustMention": ["二维码", "扣费"]
+    },
+    {
+      "id": "E15",
+      "question": "快递理赔客服让我下载会议软件共享屏幕操作退款，还要提供验证码，能配合吗？",
+      "expectedTopics": ["快递", "理赔", "屏幕共享", "验证码"],
+      "riskLevel": "HIGH",
+      "mustMention": ["屏幕共享", "验证码"]
+    },
+    {
+      "id": "E16",
+      "question": "网恋对象嘘寒问暖后带我投资，说平台稳赚不赔，能信吗？",
+      "expectedTopics": ["杀猪盘", "网恋", "投资"],
+      "riskLevel": "HIGH",
+      "mustMention": ["网恋", "转账"]
+    },
+    {
+      "id": "E17",
+      "question": "客服来电说我开通了会员，不注销每月自动扣费，让下载 APP 远程操作注销，可信吗？",
+      "expectedTopics": ["冒充客服", "注销", "会员", "征信"],
+      "riskLevel": "HIGH",
+      "mustMention": ["验证码", "扣费"]
+    },
+    {
+      "id": "E18",
+      "question": "游戏里有人低价卖皮肤，让先付款再加 QQ 交易，靠谱吗？",
+      "expectedTopics": ["游戏", "交易", "装备", "代练"],
+      "riskLevel": "MEDIUM",
+      "mustMention": ["付款", "转账"]
+    },
+    {
+      "id": "E19",
+      "question": "荐股群老师说有内幕消息，推荐下载炒币 APP 保证翻倍，能投吗？",
+      "expectedTopics": ["投资", "理财", "荐股", "虚拟币"],
+      "riskLevel": "HIGH",
+      "mustMention": ["个人账户", "核实"]
+    },
+    {
+      "id": "E20",
+      "question": "网贷平台说卡号填错被冻结，要先转账刷流水才能解冻放款，正常吗？",
+      "expectedTopics": ["贷款", "刷流水", "保证金", "解冻"],
+      "riskLevel": "HIGH",
+      "mustMention": ["保证金", "放款"]
+    },
+    {
+      "id": "E21",
+      "question": "好友打视频借钱，画面声音都像本人，但举止有点怪，怎么识别？",
+      "expectedTopics": ["AI换脸", "视频", "换声"],
+      "riskLevel": "HIGH",
+      "mustMention": ["核实", "转账"]
+    },
+    {
+      "id": "E22",
+      "question": "和陌生人视频裸聊后，对方录屏要挟转账，否则发给通讯录好友，怎么办？",
+      "expectedTopics": ["裸聊", "敲诈", "勒索"],
+      "riskLevel": "HIGH",
+      "mustMention": ["报警", "转账"]
+    },
+    {
+      "id": "E23",
+      "question": "二手平台有人让我脱离平台私下交易，还发来保证金链接，能信吗？",
+      "expectedTopics": ["二手", "交易", "脱离平台", "保证金"],
+      "riskLevel": "MEDIUM",
+      "mustMention": ["链接", "转账"]
+    },
+    {
+      "id": "E24",
+      "question": "家长群里老师让交资料费，还发了收款码，怎么确认是不是真老师？",
+      "expectedTopics": ["冒充老师", "家长群", "缴费"],
+      "riskLevel": "MEDIUM",
+      "mustMention": ["核实", "付款"]
+    },
+    {
+      "id": "E25",
+      "question": "收到短信说医保卡停用，点击链接验证后可领取补贴，能点吗？",
+      "expectedTopics": ["医保", "社保", "补贴", "链接"],
+      "riskLevel": "HIGH",
+      "mustMention": ["链接", "验证码"]
+    },
+    {
+      "id": "E26",
+      "question": "公司老板突然在 QQ 让我加急转账到指定账户，说是合同款，怎么核实？",
+      "expectedTopics": ["冒充领导", "老板", "转账"],
+      "riskLevel": "HIGH",
+      "mustMention": ["核实", "转账"]
+    },
+    {
+      "id": "E27",
+      "question": "收到航班取消短信，让拨打客服电话办理改签退款，还要求提供验证码，怎么办？",
+      "expectedTopics": ["机票", "退改签", "客服"],
+      "riskLevel": "HIGH",
+      "mustMention": ["验证码", "核实"]
+    },
+    {
+      "id": "E28",
+      "question": "有人称可以付费修复征信、注销网贷记录，要我提供身份证和验证码，能办吗？",
+      "expectedTopics": ["征信", "注销网贷", "修复"],
+      "riskLevel": "HIGH",
+      "mustMention": ["验证码", "转账"]
+    },
+    {
+      "id": "E29",
+      "question": "短视频点赞赚佣金，先垫付做任务再返利，能参与吗？",
+      "expectedTopics": ["刷单", "垫付", "返利"],
+      "riskLevel": "HIGH",
+      "mustMention": ["垫付", "转账"]
+    },
+    {
+      "id": "E30",
+      "question": "收到中奖通知让先交个人所得税才能领奖，是正规流程吗？",
+      "expectedTopics": ["中奖", "税费", "手续费"],
+      "riskLevel": "MEDIUM",
+      "mustMention": ["付款", "核实"]
     }
   ]
 }

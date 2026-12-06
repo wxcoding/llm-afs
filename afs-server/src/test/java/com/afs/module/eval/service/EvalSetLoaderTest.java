@@ -18,12 +18,12 @@ class EvalSetLoaderTest {
 
     private final EvalSetLoader loader = new EvalSetLoader(new ObjectMapper());
 
-    // 评测集应包含 10 条用例且字段完整
+    // 评测集应包含 30 条用例且字段完整
     @Test
     void loadsAllCasesWithRequiredFields() {
         EvalSet evalSet = loader.load();
 
-        assertEquals(10, evalSet.getCases().size());
+        assertEquals(30, evalSet.getCases().size());
         assertEquals(5, evalSet.getTopK());
         assertFalse(evalSet.getVersion() == null || evalSet.getVersion().isBlank());
         for (EvalCase evalCase : evalSet.getCases()) {
