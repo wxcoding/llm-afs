@@ -246,11 +246,15 @@ public class ChatService {
             return request.stream().chatResponse()
                     // 超时兜底：首token及相邻增量间隔超过120秒判定为模型挂起
                     .timeout(Duration.ofSeconds(120))
-                    // Reactor 的 map 不允许返回 null，无效块用空串占位交由 filter 过滤
-                    .map(chatResponse -> (chatResponse != null && chatResponse.getResult() != null
-                            && chatResponse.getResult().getOutput() != null)
-                            ? chatResponse.getResult().getOutput().getText()
-                            : "")
+                    // Reactor 的 map 不允许返回 null；思考型模型 getText() 可能为 null，统一用空串占位交由 filter 过滤
+                    .map(chatResponse -> {
+                        if (chatResponse == null || chatResponse.getResult() == null
+                                || chatResponse.getResult().getOutput() == null) {
+                            return "";
+                        }
+                        String text = chatResponse.getResult().getOutput().getText();
+                        return text == null ? "" : text;
+                    })
                     .filter(chunk -> !chunk.isEmpty())
                     .doOnNext(chunk -> {
                         if (firstTokenLogged.compareAndSet(false, true)) {
