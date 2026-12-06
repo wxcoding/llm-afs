@@ -1,5 +1,6 @@
 package com.afs.module.knowledge.controller;
 
+import com.afs.common.PageResult;
 import com.afs.common.annotation.RequireRole;
 import com.afs.common.Result;
 import com.afs.common.constant.Roles;
@@ -78,6 +79,29 @@ public class KnowledgeController {
                     .toList();
         }
         return Result.success(list);
+    }
+
+    /**
+     * 服务端分页获取知识库列表，筛选条件下推 SQL
+     *
+     * @param pageNum  页号，默认 1
+     * @param pageSize 每页大小，默认 10
+     * @param category 分类筛选
+     * @param status   状态筛选（匹配 status 或 vector_status）
+     * @param keyword  关键词搜索
+     * @return 分页结果
+     */
+    @Operation(summary = "服务端分页获取知识库列表", description = "支持按分类、状态、关键词筛选，按更新时间倒序")
+    @GetMapping("/page")
+    public Result<PageResult<Knowledge>> getKnowledgePage(
+            @Parameter(description = "页号") @RequestParam(defaultValue = "1") int pageNum,
+            @Parameter(description = "每页大小") @RequestParam(defaultValue = "10") int pageSize,
+            @Parameter(description = "分类筛选") @RequestParam(required = false) String category,
+            @Parameter(description = "状态筛选") @RequestParam(required = false) String status,
+            @Parameter(description = "关键词搜索") @RequestParam(required = false) String keyword,
+            HttpServletRequest request) {
+        boolean admin = Roles.ADMIN.equals(request.getAttribute(AuthInterceptor.ROLE_ATTRIBUTE));
+        return Result.success(knowledgeService.pageKnowledge(pageNum, pageSize, category, status, keyword, admin));
     }
 
     /**

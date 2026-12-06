@@ -72,9 +72,9 @@
 
     <!-- 案例列表（关键词模式） -->
     <div v-if="searchMode === 'keyword'" class="cases-grid">
-      <template v-if="filteredCases.length">
+      <template v-if="pageData.list.length">
         <el-card
-          v-for="c in pagedList"
+          v-for="c in pageData.list"
           :key="c.id"
           shadow="hover"
           class="case-card"
@@ -129,11 +129,13 @@
       <el-card v-else shadow="never" class="empty-card">
         <EmptyState :description="searchKeyword ? '当前类型下未找到匹配的案例' : '暂无案例，点击右上角新增'" :image-size="120" />
       </el-card>
-      <div v-if="filteredCases.length > pageSize" class="cases-pagination">
+      <div v-if="pageData.total > pageSize" class="cases-pagination">
         <el-pagination
-          v-model:current-page="currentPage"
+          :current-page="currentPage"
           :page-size="pageSize"
-          :total="filteredCases.length"
+          :total="pageData.total"
+          :page-count="Math.ceil(pageData.total / pageSize)"
+          @current-change="handlePageChange"
           layout="prev, pager, next"
           background
         />
@@ -221,7 +223,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus, Phone, Connection, ChatDotRound, TrendCharts, WarningFilled, Clock, Edit, Delete } from '@element-plus/icons-vue'
 import { storeToRefs } from 'pinia'
-import { getAllCases, getCasesByType, addCase, updateCase, deleteCase, getVectorStatusStats, submitCaseAudit } from '@/api/cases'
+import { getAllCases, getCasePage, addCase, updateCase, deleteCase, getVectorStatusStats, submitCaseAudit } from '@/api/cases'
 import { semanticSearch } from '@/api/knowledge'
 import { useUserStore } from '@/stores/user'
 import FilterBar from '@/components/common/FilterBar.vue'
@@ -233,7 +235,6 @@ import VectorStatBar from '@/components/business/VectorStatBar.vue'
 import { getVectorStatusPresentation, getVectorDotColor } from '@/utils/vectorStatus'
 import { getScamTypeColor } from '@/utils/scamTypes'
 import { escapeHtml, highlightWith } from '@/utils/caseHighlight'
-import { useListPagination } from '@/composables/useListPagination'
 import { useSemanticSearch } from '@/composables/useSemanticSearch'
 import { useVectorStatusPolling } from '@/composables/useVectorStatusPolling'
 
@@ -248,7 +249,7 @@ const router = useRouter()
 const openCaseFromQuery = () => {
   const id = Number(route.query.id)
   if (!id) return
-  const target = cases.value.find(c => c.id === id)
+  const target = pageData.value.list.find(c => c.id === id)
   if (target) showDetail(target)
   router.replace({ path: '/cases' })
 }
@@ -314,7 +315,7 @@ const riskHits = computed(() => {
   return RISK_RULES.filter(rule => rule.keys.some(key => text.includes(key))).map(rule => rule.label)
 })
 
-const cases = ref([])
+const pageData = ref({ list: [], total: 0 })
 const loading = ref(false)
 const selectedType = ref('')
 const detailVisible = ref(false)
@@ -323,6 +324,10 @@ const isEdit = ref(false)
 const submitting = ref(false)
 const currentCase = ref(null)
 const vectorStats = ref({ pending: 0, processing: 0, success: 0, failed: 0 })
+
+// 服务端分页
+const currentPage = ref(1)
+const pageSize = ref(10)
 
 const statItems = [
   { key: 'pending', label: '待向量化', tagType: 'info' },
@@ -374,24 +379,26 @@ const {
   fetcher: (kw) => semanticSearch(kw, 10, 'scamcase', selectedType.value || undefined)
 })
 
-const filteredCases = computed(() => {
-  const kw = searchKeyword.value?.trim()
-  const status = statusFilter.value
-  return cases.value.filter(c => {
-    if (status && c.status !== status && c.vectorStatus !== status) return false
-    if (!kw) return true
-    const lower = kw.toLowerCase()
-    return (
-      (c.title && c.title.toLowerCase().includes(lower)) ||
-      (c.content && c.content.toLowerCase().includes(lower)) ||
-      (c.tips && c.tips.toLowerCase().includes(lower)) ||
-      (c.type && c.type.toLowerCase().includes(lower))
-    )
-  })
+// 筛选条件变化 → 回第一页重新加载
+watch([searchKeyword, selectedType, statusFilter, searchMode], () => {
+  currentPage.value = 1
+  loadCases()
 })
 
-// 前端分页（composable）
-const { currentPage, pageSize, pagedList } = useListPagination(filteredCases)
+// 翻页 → 保持筛选条件，加载对应页
+const handlePageChange = (page) => {
+  currentPage.value = page
+  loadCases()
+}
+
+// 新增/编辑/删除后刷新当前页；若当前页空了则回退一页
+const refreshAfterMutation = async () => {
+  await loadCases()
+  if (pageData.value.list.length === 0 && currentPage.value > 1) {
+    currentPage.value--
+    await loadCases()
+  }
+}
 
 const loadVectorStats = async () => {
   if (!isAdmin.value) return
@@ -416,21 +423,47 @@ const selectType = (type) => {
   // 切换类型时清空语义结果，重新走关键词全量加载
   semanticResults.value = []
   semanticSearched.value = false
+  currentPage.value = 1
   loadCases()
 }
 
 const loadCases = async () => {
   loading.value = true
   try {
-    const res = selectedType.value
-      ? await getCasesByType(selectedType.value)
-      : await getAllCases()
-    if (res.success) {
-      cases.value = res.data || []
+    // 语义模式不走服务端分页，保持原有 getAllCases 兼容
+    if (searchMode.value === 'semantic') {
+      const res = await getAllCases()
+      if (res.success) {
+        pageData.value = { list: res.data || [], total: (res.data || []).length }
+        if (isInProgress()) vectorPolling.start()
+        loadVectorStats()
+      }
+    } else {
+      // 关键词模式：走服务端分页接口
+      const params = {
+        pageNum: currentPage.value,
+        pageSize: pageSize.value
+      }
+      if (selectedType.value) params.type = selectedType.value
+      if (statusFilter.value) params.status = statusFilter.value
+      if (searchKeyword.value?.trim()) params.keyword = searchKeyword.value.trim()
+
+      const res = await getCasePage(params)
+      if (res.success) {
+        pageData.value = res.data || { list: [], total: 0 }
+        if (isInProgress()) vectorPolling.start()
+        loadVectorStats()
+      }
     }
   } finally {
     loading.value = false
   }
+}
+
+// 统一判断 cases 模式下是否有待处理项（vectorStats ref 里看 pending+processing）
+const isInProgress = () => {
+  const s = vectorStats.value
+  return (s?.pending ?? 0) > 0 || (s?.processing ?? 0) > 0
 }
 
 const showDetail = (c) => {
@@ -469,7 +502,7 @@ const submitAudit = async () => {
   })
   ElMessage.success('已提交审核，等待管理员审批')
   formVisible.value = false
-  loadCases()
+  await refreshAfterMutation()
 }
 
 const handleSubmitAudit = async () => {
@@ -494,12 +527,12 @@ const handleSubmit = async () => {
       await updateCase(form.value.id, form.value)
       ElMessage.success('更新成功')
       formVisible.value = false
-      loadCases()
+      await refreshAfterMutation()
     } else {
       await addCase(form.value)
       ElMessage.success('添加成功')
       formVisible.value = false
-      loadCases()
+      await refreshAfterMutation()
     }
   } catch (e) {
     // 拦截器已统一提示错误
@@ -517,7 +550,7 @@ const handleDelete = async (id) => {
     })
     await deleteCase(id)
     ElMessage.success('删除成功')
-    loadCases()
+    await refreshAfterMutation()
   } catch (e) {
     if (e !== 'cancel') {
       // 拦截器已统一提示错误
@@ -533,7 +566,7 @@ onMounted(async () => {
   }
   openCaseFromQuery()
   loadVectorStats()
-  vectorPolling.start()
+  if (isInProgress()) vectorPolling.start()
 })
 </script>
 

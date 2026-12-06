@@ -1,5 +1,6 @@
 package com.afs.module.knowledge.controller;
 
+import com.afs.common.PageResult;
 import com.afs.common.constant.Roles;
 import com.afs.enums.KnowledgeStatus;
 import com.afs.exception.BusinessException;
@@ -373,5 +374,43 @@ class KnowledgeControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.auditStatus").value("rejected"));
         verify(knowledgeService).rejectAudit(1L, 8L, "内容不准确");
+    }
+
+    // ==================== 服务端分页（新增） ====================
+
+    // /page 接口：参数透传、返回结构正确、非 admin 越权过滤由 service 层处理
+    @Test
+    void page_returnsPageResultAndFilters() throws Exception {
+        PageResult<Knowledge> pageResult = new PageResult<>(
+                List.of(buildActiveKnowledge("防骗指南"), buildActiveKnowledge("电信诈骗")),
+                2L, 1, 10);
+        when(knowledgeService.pageKnowledge(1, 10, "诈骗", "ACTIVE", null, true))
+                .thenReturn(pageResult);
+
+        mockMvc.perform(get("/api/knowledge/page")
+                        .param("pageNum", "1")
+                        .param("pageSize", "10")
+                        .param("category", "诈骗")
+                        .param("status", "ACTIVE")
+                        .requestAttr(AuthInterceptor.ROLE_ATTRIBUTE, Roles.ADMIN))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.data.list.length()").value(2))
+                .andExpect(jsonPath("$.data.total").value(2))
+                .andExpect(jsonPath("$.data.pageNum").value(1))
+                .andExpect(jsonPath("$.data.pageSize").value(10));
+        verify(knowledgeService).pageKnowledge(1, 10, "诈骗", "ACTIVE", null, true);
+    }
+
+    // /page 接口：普通用户请求时 admin=false
+    @Test
+    void page_nonAdminPassesAdminFalse() throws Exception {
+        PageResult<Knowledge> emptyPage = new PageResult<>(List.of(), 0L, 1, 10);
+        when(knowledgeService.pageKnowledge(1, 10, null, null, null, false))
+                .thenReturn(emptyPage);
+
+        mockMvc.perform(get("/api/knowledge/page"))
+                .andExpect(status().isOk());
+        verify(knowledgeService).pageKnowledge(1, 10, null, null, null, false);
     }
 }

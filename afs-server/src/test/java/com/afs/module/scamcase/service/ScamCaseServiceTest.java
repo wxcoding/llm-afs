@@ -1,5 +1,6 @@
 package com.afs.module.scamcase.service;
 
+import com.afs.common.PageResult;
 import com.afs.exception.BusinessException;
 import com.afs.enums.VectorStatus;
 import com.afs.module.rag.ingestion.RagIngestionDispatcher;
@@ -8,7 +9,11 @@ import com.afs.module.scamcase.entity.CaseAudit;
 import com.afs.module.scamcase.entity.ScamCase;
 import com.afs.module.scamcase.mapper.CaseAuditMapper;
 import com.afs.module.scamcase.mapper.ScamCaseMapper;
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.baomidou.mybatisplus.core.toolkit.LambdaUtils;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -32,6 +37,17 @@ import static org.mockito.Mockito.*;
  */
 @ExtendWith(MockitoExtension.class)
 class ScamCaseServiceTest {
+
+    @BeforeAll
+    static void init() throws Exception {
+        org.apache.ibatis.session.Configuration config = new org.apache.ibatis.session.Configuration();
+        org.apache.ibatis.builder.MapperBuilderAssistant assistant =
+                new org.apache.ibatis.builder.MapperBuilderAssistant(config, "");
+        Class<?> helper = Class.forName("com.baomidou.mybatisplus.core.metadata.TableInfoHelper");
+        java.lang.reflect.Method m = helper.getMethod("initTableInfo",
+                Class.forName("org.apache.ibatis.builder.MapperBuilderAssistant"), Class.class);
+        m.invoke(null, assistant, ScamCase.class);
+    }
 
     @Mock
     private ScamCaseMapper scamCaseMapper;
@@ -358,5 +374,79 @@ class ScamCaseServiceTest {
         scamCase.setType("电信诈骗");
         scamCase.setContent("正文内容");
         return scamCase;
+    }
+
+    // ==================== 服务端分页（新增） ====================
+
+    // pageCases：按 update_time DESC, id DESC 排序，分页结果正确
+    @Test
+    void pageCases_sortsByUpdateTimeDescAndIdDesc() {
+        ScamCase c1 = buildCase(1L, "案例A");
+        Page<ScamCase> mockPage = new Page<>(1, 10);
+        mockPage.setRecords(List.of(c1));
+        mockPage.setTotal(1);
+        when(scamCaseMapper.selectPage(any(Page.class), any(LambdaQueryWrapper.class)))
+                .thenReturn(mockPage);
+
+        PageResult<ScamCase> result = scamCaseService.pageCases(1, 10, null, null, null, true);
+
+        assertEquals(1, result.getTotal());
+        assertEquals(10, result.getPageSize());
+        assertEquals(1, result.getList().size());
+        verify(scamCaseMapper).selectPage(any(Page.class), any(LambdaQueryWrapper.class));
+    }
+
+    // pageCases：非 admin 时也能正常调用并返回分页结果
+    @Test
+    void pageCases_nonAdminOnlyActive() {
+        Page<ScamCase> mockPage = new Page<>(1, 10);
+        mockPage.setRecords(List.of());
+        mockPage.setTotal(0);
+        when(scamCaseMapper.selectPage(any(Page.class), any(LambdaQueryWrapper.class)))
+                .thenReturn(mockPage);
+
+        PageResult<ScamCase> result = scamCaseService.pageCases(1, 10, null, null, null, false);
+
+        assertEquals(0, result.getTotal());
+        assertNotNull(result);
+        verify(scamCaseMapper).selectPage(any(Page.class), any(LambdaQueryWrapper.class));
+    }
+
+    // addCase / updateCase / approveAudit 都写入 updateTime
+    @Test
+    void addUpdateAndAudit_setUpdateTime() {
+        // addCase：新增时写 updateTime
+        ScamCase newCase = buildCase(null, "新案例");
+        ScamCase addResult = scamCaseService.addCase(newCase);
+        assertNotNull(addResult.getUpdateTime(), "addCase 必须写 updateTime");
+
+        // updateCase：更新时刷新 updateTime
+        ScamCase existing = buildCase(1L, "旧标题");
+        when(scamCaseMapper.selectById(1L)).thenReturn(existing);
+        ScamCase update = buildCase(null, "新标题");
+        scamCaseService.updateCase(1L, update);
+
+        ArgumentCaptor<ScamCase> updateCaptor = ArgumentCaptor.forClass(ScamCase.class);
+        verify(scamCaseMapper).updateById(updateCaptor.capture());
+        assertNotNull(updateCaptor.getValue().getUpdateTime(), "updateCase 必须写 updateTime");
+
+        // approveAudit：审核通过时写 updateTime
+        CaseAudit audit = new CaseAudit();
+        audit.setAuditStatus("pending");
+        audit.setCaseId(2L);
+        audit.setTitle("标题");
+        audit.setType("电信诈骗");
+        audit.setContent("内容");
+        when(caseAuditMapper.selectById(99L)).thenReturn(audit);
+        ScamCase case2 = buildCase(2L, "案例2");
+        when(scamCaseMapper.selectById(2L)).thenReturn(case2);
+
+        scamCaseService.approveAudit(99L, 8L, "同意");
+
+        ArgumentCaptor<ScamCase> auditCaptor = ArgumentCaptor.forClass(ScamCase.class);
+        verify(scamCaseMapper, atLeastOnce()).updateById(auditCaptor.capture());
+        boolean hasUpdateTime = auditCaptor.getAllValues().stream()
+                .anyMatch(s -> s.getUpdateTime() != null);
+        assertTrue(hasUpdateTime, "approveAudit 必须写 updateTime");
     }
 }

@@ -1,5 +1,6 @@
 package com.afs.module.scamcase.service;
 
+import com.afs.common.PageResult;
 import com.afs.exception.BusinessException;
 import com.afs.enums.ContentStatus;
 import com.afs.enums.VectorStatus;
@@ -10,7 +11,9 @@ import com.afs.module.scamcase.entity.ScamCase;
 import com.afs.module.scamcase.mapper.CaseAuditMapper;
 import com.afs.module.scamcase.mapper.ScamCaseMapper;
 import com.afs.util.AuditSupport;
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -70,6 +73,54 @@ public class ScamCaseService {
     }
 
     /**
+     * 服务端分页查询诈骗案例，筛选条件下推 SQL
+     *
+     * @param pageNum  页号（从 1 开始）
+     * @param pageSize 每页大小
+     * @param type     案例类型筛选（可选）
+     * @param status   状态筛选（可选）；同时匹配业务状态 status 或向量状态 vector_status
+     * @param keyword  关键词（可选）；LIKE 匹配 title / content / type
+     * @param admin    是否管理员；非管理员强制追加 status = ACTIVE
+     * @return 分页结果
+     */
+    public PageResult<ScamCase> pageCases(int pageNum, int pageSize,
+                                           String type, String status,
+                                           String keyword, boolean admin) {
+        LambdaQueryWrapper<ScamCase> wrapper = new LambdaQueryWrapper<>();
+
+        if (!admin) {
+            wrapper.eq(ScamCase::getStatus, ContentStatus.ACTIVE.getCode());
+        }
+
+        if (type != null && !type.isBlank()) {
+            wrapper.eq(ScamCase::getType, type);
+        }
+
+        if (status != null && !status.isBlank()) {
+            wrapper.and(w -> w.eq(ScamCase::getStatus, status)
+                    .or()
+                    .eq(ScamCase::getVectorStatus, status));
+        }
+
+        if (keyword != null && !keyword.isBlank()) {
+            wrapper.and(w -> w.like(ScamCase::getTitle, keyword)
+                    .or()
+                    .like(ScamCase::getContent, keyword)
+                    .or()
+                    .like(ScamCase::getType, keyword));
+        }
+
+        wrapper.orderByDesc(ScamCase::getUpdateTime)
+                .orderByDesc(ScamCase::getId);
+
+        Page<ScamCase> page = scamCaseMapper.selectPage(
+                new Page<>(pageNum, pageSize), wrapper);
+
+        return new PageResult<>(page.getRecords(), page.getTotal(),
+                (int) page.getCurrent(), (int) page.getSize());
+    }
+
+    /**
      * 根据 ID 获取案例详情
      *
      * @param id 案例 ID
@@ -86,8 +137,10 @@ public class ScamCaseService {
      * @return 入库后的案例（含生成的 ID）
      */
     public ScamCase addCase(ScamCase scamCase) {
+        LocalDateTime now = LocalDateTime.now();
         scamCase.setStatus(ContentStatus.ACTIVE.getCode());
-        scamCase.setCreateTime(LocalDateTime.now());
+        scamCase.setCreateTime(now);
+        scamCase.setUpdateTime(now);
         scamCaseMapper.insert(scamCase);
         
         if (scamCase.getContent() != null && !scamCase.getContent().isEmpty()) {
@@ -113,6 +166,7 @@ public class ScamCaseService {
         existing.setType(scamCase.getType());
         existing.setContent(scamCase.getContent());
         existing.setTips(scamCase.getTips());
+        existing.setUpdateTime(LocalDateTime.now());
         
         scamCaseMapper.updateById(existing);
 
@@ -218,6 +272,7 @@ public class ScamCaseService {
             scamCase.setTips(tips);
             scamCase.setStatus(ContentStatus.PENDING_REVIEW.getCode());
             scamCase.setCreateTime(LocalDateTime.now());
+            scamCase.setUpdateTime(LocalDateTime.now());
             scamCaseMapper.insert(scamCase);
             caseId = scamCase.getId();
         }
@@ -279,6 +334,7 @@ public class ScamCaseService {
             scamCase.setContent(audit.getContent());
             scamCase.setTips(audit.getTips());
             scamCase.setStatus(ContentStatus.ACTIVE.getCode());
+            scamCase.setUpdateTime(LocalDateTime.now());
             scamCaseMapper.updateById(scamCase);
 
             // 事务提交后再派发入库任务

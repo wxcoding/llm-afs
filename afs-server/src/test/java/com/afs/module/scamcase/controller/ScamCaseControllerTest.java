@@ -1,5 +1,6 @@
 package com.afs.module.scamcase.controller;
 
+import com.afs.common.PageResult;
 import com.afs.common.constant.Roles;
 import com.afs.exception.BusinessException;
 import com.afs.exception.GlobalExceptionHandler;
@@ -239,6 +240,44 @@ class ScamCaseControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.auditStatus").value("rejected"));
         verify(scamCaseService).rejectAudit(1L, 8L, "内容不准确");
+    }
+
+    // ==================== 服务端分页（新增） ====================
+
+    // /page 接口：参数透传、返回结构正确
+    @Test
+    void page_returnsPageResultAndFilters() throws Exception {
+        PageResult<ScamCase> pageResult = new PageResult<>(
+                List.of(buildCase(1L, "案例A"), buildCase(2L, "案例B")),
+                2L, 1, 10);
+        when(scamCaseService.pageCases(1, 10, "电信诈骗", "ACTIVE", null, true))
+                .thenReturn(pageResult);
+
+        mockMvc.perform(get("/api/cases/page")
+                        .param("pageNum", "1")
+                        .param("pageSize", "10")
+                        .param("type", "电信诈骗")
+                        .param("status", "ACTIVE")
+                        .requestAttr(AuthInterceptor.ROLE_ATTRIBUTE, Roles.ADMIN))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.data.list.length()").value(2))
+                .andExpect(jsonPath("$.data.total").value(2))
+                .andExpect(jsonPath("$.data.pageNum").value(1))
+                .andExpect(jsonPath("$.data.pageSize").value(10));
+        verify(scamCaseService).pageCases(1, 10, "电信诈骗", "ACTIVE", null, true);
+    }
+
+    // /page 接口：普通用户请求时 admin=false
+    @Test
+    void page_nonAdminPassesAdminFalse() throws Exception {
+        PageResult<ScamCase> emptyPage = new PageResult<>(List.of(), 0L, 1, 10);
+        when(scamCaseService.pageCases(1, 10, null, null, null, false))
+                .thenReturn(emptyPage);
+
+        mockMvc.perform(get("/api/cases/page"))
+                .andExpect(status().isOk());
+        verify(scamCaseService).pageCases(1, 10, null, null, null, false);
     }
 
     private ScamCase buildCase(Long id, String title) {

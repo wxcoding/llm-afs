@@ -4,6 +4,10 @@ export const getAllCases = () => {
   return request.get('/cases')
 }
 
+export const getCasePage = (params) => {
+  return request.get('/cases/page', { params })
+}
+
 export const getCasesByType = (type) => {
   return request.get('/cases', { params: { type } })
 }

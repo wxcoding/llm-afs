@@ -1,5 +1,6 @@
 package com.afs.module.knowledge.service;
 
+import com.afs.common.PageResult;
 import com.afs.enums.KnowledgeStatus;
 import com.afs.enums.VectorStatus;
 import com.afs.exception.BusinessException;
@@ -13,7 +14,9 @@ import com.afs.module.rag.ingestion.RagIngestionService;
 import com.afs.module.rag.search.RagSearchService;
 import com.afs.util.DocumentParser;
 import com.afs.util.AuditSupport;
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -77,6 +80,56 @@ public class KnowledgeService {
     }
 
     /**
+     * 服务端分页查询知识库文档，筛选条件下推 SQL
+     *
+     * @param pageNum  页号（从 1 开始）
+     * @param pageSize 每页大小
+     * @param category 分类筛选（可选）
+     * @param status   状态筛选（可选）；同时匹配业务状态 status 或向量状态 vector_status
+     * @param keyword  关键词（可选）；LIKE 匹配 title / content / category
+     * @param admin    是否管理员；非管理员强制追加 status = ACTIVE
+     * @return 分页结果
+     */
+    public PageResult<Knowledge> pageKnowledge(int pageNum, int pageSize,
+                                               String category, String status,
+                                               String keyword, boolean admin) {
+        LambdaQueryWrapper<Knowledge> wrapper = new LambdaQueryWrapper<>();
+
+        // 非管理员：只看已发布
+        if (!admin) {
+            wrapper.eq(Knowledge::getStatus, KnowledgeStatus.ACTIVE.getCode());
+        }
+
+        if (category != null && !category.isBlank()) {
+            wrapper.eq(Knowledge::getCategory, category);
+        }
+
+        if (status != null && !status.isBlank()) {
+            // 同时匹配业务状态或向量状态，用括号 OR 避免和其他条件优先级错配
+            wrapper.and(w -> w.eq(Knowledge::getStatus, status)
+                    .or()
+                    .eq(Knowledge::getVectorStatus, status));
+        }
+
+        if (keyword != null && !keyword.isBlank()) {
+            wrapper.and(w -> w.like(Knowledge::getTitle, keyword)
+                    .or()
+                    .like(Knowledge::getContent, keyword)
+                    .or()
+                    .like(Knowledge::getCategory, keyword));
+        }
+
+        wrapper.orderByDesc(Knowledge::getUpdateTime)
+                .orderByDesc(Knowledge::getId);
+
+        Page<Knowledge> page = knowledgeMapper.selectPage(
+                new Page<>(pageNum, pageSize), wrapper);
+
+        return new PageResult<>(page.getRecords(), page.getTotal(),
+                (int) page.getCurrent(), (int) page.getSize());
+    }
+
+    /**
      * 根据 ID 获取知识库文档
      *
      * @param id 知识库ID
@@ -93,7 +146,9 @@ public class KnowledgeService {
      * @return 创建成功的知识库对象
      */
     public Knowledge addKnowledge(Knowledge knowledge) {
-        knowledge.setCreateTime(LocalDateTime.now());
+        LocalDateTime now = LocalDateTime.now();
+        knowledge.setCreateTime(now);
+        knowledge.setUpdateTime(now);
         // 默认状态为 ACTIVE（直接发布）
         if (knowledge.getStatus() == null || knowledge.getStatus().isEmpty()) {
             knowledge.setStatus(KnowledgeStatus.ACTIVE.getCode());
@@ -125,6 +180,7 @@ public class KnowledgeService {
         existing.setTitle(knowledge.getTitle());
         existing.setCategory(knowledge.getCategory());
         existing.setContent(knowledge.getContent());
+        existing.setUpdateTime(LocalDateTime.now());
         
         knowledgeMapper.updateById(existing);
 
@@ -369,6 +425,7 @@ public class KnowledgeService {
             knowledge.setCategory(category);
             knowledge.setStatus(KnowledgeStatus.PENDING_REVIEW.getCode());
             knowledge.setCreateTime(LocalDateTime.now());
+            knowledge.setUpdateTime(LocalDateTime.now());
             knowledgeMapper.insert(knowledge);
             knowledgeId = knowledge.getId();
         }
@@ -428,6 +485,7 @@ public class KnowledgeService {
             knowledge.setContent(audit.getContent());
             knowledge.setCategory(audit.getCategory());
             knowledge.setStatus(KnowledgeStatus.ACTIVE.getCode());
+            knowledge.setUpdateTime(LocalDateTime.now());
             knowledgeMapper.updateById(knowledge);
 
             // 事务提交后再派发异步入库任务，避免消费者回读到未提交的旧内容

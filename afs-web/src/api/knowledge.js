@@ -6,6 +6,10 @@ export const getAllKnowledge = () => {
   return request.get('/knowledge')
 }
 
+export const getKnowledgePage = (params) => {
+  return request.get('/knowledge/page', { params })
+}
+
 export const getKnowledgeByCategory = (category) => {
   return request.get('/knowledge', { params: { category } })
 }

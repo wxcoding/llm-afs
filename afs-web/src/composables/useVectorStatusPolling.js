@@ -24,6 +24,12 @@ export function useVectorStatusPolling({ mode, loadVectorStats, loadList, isInPr
   /** 启动或重置轮询（组件 mount 后调用一次） */
   const start = () => {
     stop()
+
+    // 无待处理项时不排定时器，消除「每次刷新页面都空转 60 秒」的根因
+    if (!readIsInProgress()) {
+      return
+    }
+
     if (mode === 'cases') {
       // cases：3s interval + 60s fallback；pending/processing 双零后自动停
       timer1 = setInterval(async () => {
@@ -45,14 +51,21 @@ export function useVectorStatusPolling({ mode, loadVectorStats, loadList, isInPr
           await loadVectorStats()
         }
         // 刷新后再次判断是否需要继续
-        const stillInProgress = typeof isInProgress.value === 'boolean'
-          ? isInProgress.value
-          : !!isInProgress.value
-        if (stillInProgress) {
+        if (readIsInProgress()) {
           start()
         }
       }, 3000)
     }
+  }
+
+  /** 统一提取 isInProgress 当前布尔值 */
+  const readIsInProgress = () => {
+    const v = isInProgress?.value
+    if (typeof v === 'boolean') return v
+    if (typeof v === 'object' && v !== null) {
+      return (v.pending ?? 0) > 0 || (v.processing ?? 0) > 0
+    }
+    return !!v
   }
 
   const stop = () => {
