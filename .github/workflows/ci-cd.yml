@@ -33,7 +33,7 @@ env:
   POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
   POSTGRES_DB: afs
   # 优先使用仓库级 Variable，未配置时与 application.yml / compose 默认值对齐
-  AI_DASHSCOPE_MODEL: ${{ vars.AI_DASHSCOPE_MODEL || 'kimi-k3.1-pro' }}
+  AI_DASHSCOPE_MODEL: ${{ vars.AI_DASHSCOPE_MODEL || 'qwen4-35b-a3b' }}
 
 jobs:
   # ==================== 构建阶段 ====================
