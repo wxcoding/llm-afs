@@ -23,7 +23,7 @@ import java.util.Map;
 @Tag(name = "运行监控", description = "应用内存指标快照，仅管理员可用")
 @RequiredArgsConstructor
 @RestController
-@RequestMapping("/api/stats")
+@RequestMapping("/api/monitor")
 public class MetricsSnapshotController {
 
     /** 指标快照服务 */

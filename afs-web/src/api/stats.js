@@ -9,5 +9,5 @@ export const getPublicStats = () => {
 }
 
 export const getMetrics = () => {
-  return request.get('/stats/metrics')
+  return request.get('/monitor/metrics')
 }
