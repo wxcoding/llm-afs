@@ -111,8 +111,12 @@ WEB_PORT=3000
 JAVA_OPTS=-Xmx512m -Xms256m
 
 AI_DASHSCOPE_API_KEY=sk-请替换
-AI_DASHSCOPE_BASE_URL=https://dashscope.aliyuncs.com/compatible-mode
-AI_DASHSCOPE_MODEL=qwen4-max
+AI_CHAT_BASE_URL=https://dashscope.aliyuncs.com/compatible-mode
+AI_CHAT_MODEL=qwen4-max
+AI_EMBEDDING_BASE_URL=https://dashscope.aliyuncs.com/compatible-mode
+AI_EMBEDDING_MODEL=text-embedding-v4
+AI_RERANK_ENDPOINT=https://dashscope.aliyuncs.com/api/v1/services/rerank/text-rerank/text-rerank
+AI_RERANK_MODEL=qwen3-rerank
 
 JWT_SECRET=请替换为足够长的随机字符串
 
@@ -134,7 +138,7 @@ AGENT_MAX_STEPS=3
 说明：
 
 - `POSTGRES_PASSWORD`、`AI_DASHSCOPE_API_KEY`、`JWT_SECRET` 必须替换，不要使用默认值。
-- `AI_DASHSCOPE_BASE_URL` 使用百炼官方兼容接口时保持默认值；使用专属部署端点或自建代理时改为对应地址。Chat、Embedding、ReRank 模型需先在百炼控制台开通。
+- `AI_CHAT_BASE_URL`、`AI_EMBEDDING_BASE_URL` 和 `AI_RERANK_ENDPOINT` 分别配置三种模型的请求地址。Chat 可指向本地兼容服务；Embedding 默认保持百炼地址，且模型与向量维度必须和入库时一致。旧 `AI_DASHSCOPE_BASE_URL` 仅作为 Chat 地址的兼容回退。
 - 当前 Compose 内置 Redis 服务，默认无需填写 `REDIS_HOST`、`REDIS_PORT` 或 `REDIS_PASSWORD`；若使用外部 Redis，必须按 Redis 服务说明修改 Compose 配置。
 - 生产环境保持 Swagger 关闭；需要临时调试时再设置 `SPRINGDOC_API_DOCS_ENABLED=true` 和 `SPRINGDOC_SWAGGER_UI_ENABLED=true`。
 - 前后端同源反向代理时通常无需调整 CORS；分离部署时通过 `APP_CORS_ALLOWED_ORIGINS` 配置实际域名。
@@ -238,7 +242,10 @@ docker compose -f docker-compose.prod.yml -f docker-compose.monitoring.yml up -d
 | `ALIYUN_ACR_REGISTRY` / `ALIYUN_ACR_NAMESPACE` | ACR 地址与命名空间 |
 | `ALIYUN_ACR_USERNAME` / `ALIYUN_ACR_PASSWORD` | ACR 登录凭据 |
 | `POSTGRES_PASSWORD` | 数据库密码 |
-| `AI_DASHSCOPE_API_KEY` | 百炼 API Key |
+| `AI_DASHSCOPE_API_KEY` | 百炼 API Key；Chat、Embedding、ReRank 可用各自的 `AI_*_API_KEY` 覆盖 |
+| `AI_CHAT_BASE_URL` / `AI_CHAT_MODEL` | Chat 服务地址与模型 |
+| `AI_EMBEDDING_BASE_URL` / `AI_EMBEDDING_MODEL` | Embedding 服务地址与模型；需与已入库向量保持一致 |
+| `AI_RERANK_ENDPOINT` / `AI_RERANK_MODEL` | ReRank 服务地址与模型 |
 | `JWT_SECRET` | 生产环境 JWT 签名密钥，必须配置为足够长的随机值 |
 | `GRAFANA_USER` / `GRAFANA_PASSWORD` | Grafana 管理员账号；`GRAFANA_PASSWORD` 必填，未配置时监控栈拒绝启动（主服务不受影响） |
 | `EVAL_SCHEDULE_ENABLED` | 可选仓库 Variable，控制生产定时评测；默认 `true`，设为 `false` 可关闭 |
@@ -421,7 +428,7 @@ docker cp afs-server:/app/target/eval-reports ./eval-reports
 | Redis 不可用 | `docker compose -f docker-compose.prod.yml ps redis`、`docker compose -f docker-compose.prod.yml logs redis`、`docker exec afs-redis redis-cli ping`；检查 Redis 健康状态及 `REDIS_PASSWORD` 是否留空 |
 | 前端 502 / 空白 | `docker exec afs-server curl -f http://localhost:9090/actuator/health`；`docker exec afs-web nginx -t`；`ss -lntp \| grep 3000` |
 | Flyway 迁移失败 | `docker compose -f docker-compose.prod.yml logs afs-server \| grep -i flyway`，检查脚本 checksum 与 SQL 语法 |
-| 向量检索异常 | 检查 `AI_DASHSCOPE_API_KEY` 与 Embedding 模型配置；调用 `POST /api/knowledge/sync-vector` 补齐缺失索引（不清空已有索引）；若向量库与 `rag_chunk` 不一致（如更换 Embedding 模型、重置过 pgvector），停服后执行 `DELETE FROM rag_chunk;` 与 `TRUNCATE vector_store;`，再启动应用即可自动全量重建 |
+| 向量检索异常 | 检查 `AI_EMBEDDING_BASE_URL`、Embedding API Key 与模型配置；调用 `POST /api/knowledge/sync-vector` 补齐缺失索引（不清空已有索引）；若更换 Embedding 模型或重置过 pgvector，需按数据迁移流程重建向量 |
 | 流式回答卡顿 | 仓库 `nginx.conf` 已默认配置 `proxy_buffering off` 与 `proxy_read_timeout 300s`；若使用外部 Nginx，需确认 `/api/` 代理也关闭缓冲并调大读超时 |
 | 健康检查 404 / 部署健康断言失败 | Actuator 已迁移到管理端口 `9090`：`docker exec afs-server curl -f http://localhost:9090/actuator/health`；`9090` 不映射宿主机，宿主机上的 `localhost:8080/actuator/health` 会 404 |
 | Grafana 面板无数据 | 打开 `http://<服务器IP>:9091/targets` 确认 `afs-server` 为 UP；执行 `docker exec afs-server curl -s http://localhost:9090/actuator/prometheus \| grep afs_`；确认监控栈与应用栈在同一 `afs-network` |

@@ -83,7 +83,11 @@ coverage/
 pnpm-lock.yaml
 !/afs-web/pnpm-lock.yaml
 
-# AI 工作流资产（本地使用，暂不提交）
+# 通用 AI 工作流资产
 AGENTS.md
 CLAUDE.md
 .trae/
+
+# 自动生成（华为 CodeArts / 安全扫描）
+.arts/
+.security/
