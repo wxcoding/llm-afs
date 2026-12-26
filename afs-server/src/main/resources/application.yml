@@ -58,7 +58,7 @@ spring:
         base-url: ${AI_CHAT_BASE_URL:${AI_DASHSCOPE_BASE_URL:https://dashscope.aliyuncs.com/compatible-mode}}
         api-key: ${AI_CHAT_API_KEY:${AI_DASHSCOPE_API_KEY}}
         options:
-          model: ${AI_CHAT_MODEL:${AI_DASHSCOPE_MODEL:qwen4-max}}
+          model: ${AI_CHAT_MODEL:${AI_DASHSCOPE_MODEL:glm-5.4}}
           temperature: ${AI_TEMPERATURE:0.7}
           max-tokens: 2000
       embedding:

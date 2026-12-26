@@ -198,6 +198,68 @@ jobs:
       - name: 检出代码
         uses: actions/checkout@v4
 
+      # 在 Runner 上生成环境文件，避免把密钥嵌入远程 bash 命令参数。
+      - name: 生成部署环境文件
+        env:
+          IMAGE_TAG: ${{ github.sha }}
+          REGISTRY: ${{ env.REGISTRY }}
+          ACR_USERNAME: ${{ secrets.ALIYUN_ACR_USERNAME }}
+          ACR_PASSWORD: ${{ secrets.ALIYUN_ACR_PASSWORD }}
+          IMAGE_NAME_SERVER: ${{ env.IMAGE_NAME_SERVER }}
+          IMAGE_NAME_WEB: ${{ env.IMAGE_NAME_WEB }}
+          POSTGRES_USER: ${{ env.POSTGRES_USER }}
+          POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
+          POSTGRES_DB: ${{ env.POSTGRES_DB }}
+          AI_DASHSCOPE_API_KEY: ${{ secrets.AI_DASHSCOPE_API_KEY }}
+          AI_CHAT_API_KEY: ${{ secrets.AI_CHAT_API_KEY || secrets.AI_DASHSCOPE_API_KEY }}
+          AI_CHAT_MODEL: ${{ vars.AI_CHAT_MODEL || env.AI_DASHSCOPE_MODEL }}
+          AI_EMBEDDING_MODEL: ${{ vars.AI_EMBEDDING_MODEL || 'text-embedding-v4' }}
+          AI_RERANK_MODEL: ${{ vars.AI_RERANK_MODEL || 'qwen3-rerank' }}
+          JWT_SECRET: ${{ secrets.JWT_SECRET }}
+          GRAFANA_USER: ${{ secrets.GRAFANA_USER || 'admin' }}
+          GRAFANA_PASSWORD: ${{ secrets.GRAFANA_PASSWORD }}
+          AI_CHAT_BASE_URL: ${{ secrets.AI_CHAT_BASE_URL || secrets.AI_DASHSCOPE_BASE_URL || 'https://dashscope.aliyuncs.com/compatible-mode' }}
+          AI_EMBEDDING_BASE_URL: ${{ secrets.AI_EMBEDDING_BASE_URL || 'https://dashscope.aliyuncs.com/compatible-mode' }}
+          AI_RERANK_ENDPOINT: ${{ secrets.AI_RERANK_ENDPOINT || 'https://dashscope.aliyuncs.com/api/v1/services/rerank/text-rerank/text-rerank' }}
+          EVAL_SCHEDULE_ENABLED: ${{ vars.EVAL_SCHEDULE_ENABLED || 'false' }}
+        run: |
+          python3 - <<'PY'
+          import base64
+          import json
+          import os
+          from pathlib import Path
+
+          keys = (
+              "IMAGE_TAG", "REGISTRY", "IMAGE_NAME_SERVER", "IMAGE_NAME_WEB",
+              "POSTGRES_USER", "POSTGRES_PASSWORD", "POSTGRES_DB",
+              "AI_DASHSCOPE_API_KEY", "AI_CHAT_API_KEY", "AI_CHAT_MODEL",
+              "AI_EMBEDDING_MODEL", "AI_RERANK_MODEL", "JWT_SECRET",
+              "GRAFANA_USER", "GRAFANA_PASSWORD", "AI_CHAT_BASE_URL",
+              "AI_EMBEDDING_BASE_URL", "AI_RERANK_ENDPOINT",
+              "EVAL_SCHEDULE_ENABLED",
+          )
+
+          def quote_env_value(value):
+              if "\n" in value or "\r" in value:
+                  raise ValueError("Deployment environment values must not contain newlines")
+              return "'" + value.replace("'", "\\'") + "'"
+
+          contents = "".join(f"{key}={quote_env_value(os.environ[key])}\n" for key in keys)
+          path = Path("deployment.env")
+          path.write_text(contents, encoding="utf-8")
+          path.chmod(0o600)
+
+          auth = base64.b64encode(
+              f"{os.environ['ACR_USERNAME']}:{os.environ['ACR_PASSWORD']}".encode()
+          ).decode()
+          auth_file = Path("docker-config.json")
+          auth_file.write_text(
+              json.dumps({"auths": {os.environ["REGISTRY"]: {"auth": auth}}}),
+              encoding="utf-8",
+          )
+          auth_file.chmod(0o600)
+          PY
+
       # 创建服务器目录
       - name: 创建部署目录
         uses: appleboy/ssh-action@v1
@@ -206,9 +268,33 @@ jobs:
           username: ${{ secrets.SERVER_USER }}
           key: ${{ secrets.SERVER_SSH_KEY }}
           port: ${{ secrets.SERVER_SSH_PORT || 22 }}
-          script_stop: true
           script: |
-            mkdir -p ${{ secrets.SERVER_PROJECT_PATH }}/${{ env.APP_NAME }}
+            set -e
+            mkdir -p ${{ secrets.SERVER_PROJECT_PATH }}/${{ env.APP_NAME }}/docker-auth
+            chmod 700 ${{ secrets.SERVER_PROJECT_PATH }}/${{ env.APP_NAME }}
+            chmod 700 ${{ secrets.SERVER_PROJECT_PATH }}/${{ env.APP_NAME }}/docker-auth
+
+      # 上传部署环境文件
+      - name: 上传部署环境文件
+        uses: appleboy/scp-action@v0.1.4
+        with:
+          host: ${{ secrets.SERVER_HOST }}
+          username: ${{ secrets.SERVER_USER }}
+          key: ${{ secrets.SERVER_SSH_KEY }}
+          port: ${{ secrets.SERVER_SSH_PORT || 22 }}
+          source: deployment.env
+          target: ${{ secrets.SERVER_PROJECT_PATH }}/${{ env.APP_NAME }}/
+
+      # 上传临时 ACR 凭据文件，不把密码放进远程 shell 命令参数。
+      - name: 上传 ACR 凭据文件
+        uses: appleboy/scp-action@v0.1.4
+        with:
+          host: ${{ secrets.SERVER_HOST }}
+          username: ${{ secrets.SERVER_USER }}
+          key: ${{ secrets.SERVER_SSH_KEY }}
+          port: ${{ secrets.SERVER_SSH_PORT || 22 }}
+          source: docker-config.json
+          target: ${{ secrets.SERVER_PROJECT_PATH }}/${{ env.APP_NAME }}/
 
       # 上传配置文件
       - name: 上传 docker-compose.prod.yml
@@ -253,48 +339,32 @@ jobs:
           port: ${{ secrets.SERVER_SSH_PORT || 22 }}
           timeout: 60s # SSH 连接建立超时（不约束会话时长）
           command_timeout: 2400s # 整段部署脚本总执行超时（脚本作为单条远程命令执行，40 分钟）
-          script_stop: true # 任一命令失败立即终止，避免失败被后续命令掩盖
           script: |
+            set -e
             cd ${{ secrets.SERVER_PROJECT_PATH }}/${{ env.APP_NAME }}
 
             # 记录上一版镜像 tag，用于部署失败时回滚
             PREV_TAG=$(grep -E '^IMAGE_TAG=' .env 2>/dev/null | cut -d= -f2 || true)
             echo "当前运行版本: ${PREV_TAG:-无}"
 
-            # 登录阿里云容器镜像服务
-            echo "${{ secrets.ALIYUN_ACR_PASSWORD }}" | docker login ${{ env.REGISTRY }} -u "${{ secrets.ALIYUN_ACR_USERNAME }}" --password-stdin
+            mv docker-config.json docker-auth/config.json
+            DOCKER_CONFIG="$PWD/docker-auth"
+            export DOCKER_CONFIG
+            chmod 600 "$DOCKER_CONFIG/config.json"
+            trap 'rm -f "$DOCKER_CONFIG/config.json"; rmdir "$DOCKER_CONFIG" 2>/dev/null || true' EXIT
 
-            # 生成 .env 文件；引号防止服务器侧对密码中的 $ 二次展开
-            cat > .env << 'EOF'
-            IMAGE_TAG=${{ github.sha }}
-            REGISTRY=${{ env.REGISTRY }}
-            IMAGE_NAME_SERVER=${{ env.IMAGE_NAME_SERVER }}
-            IMAGE_NAME_WEB=${{ env.IMAGE_NAME_WEB }}
-            POSTGRES_USER=${{ env.POSTGRES_USER }}
-            POSTGRES_PASSWORD=${{ env.POSTGRES_PASSWORD }}
-            POSTGRES_DB=${{ env.POSTGRES_DB }}
-            AI_DASHSCOPE_API_KEY=${{ secrets.AI_DASHSCOPE_API_KEY }}
-            AI_CHAT_MODEL=${{ vars.AI_CHAT_MODEL || env.AI_DASHSCOPE_MODEL }}
-            AI_EMBEDDING_MODEL=${{ vars.AI_EMBEDDING_MODEL || 'text-embedding-v4' }}
-            AI_RERANK_MODEL=${{ vars.AI_RERANK_MODEL || 'qwen3-rerank' }}
-            JWT_SECRET=${{ secrets.JWT_SECRET }}
-            # 监控栈 Grafana 管理员账号（GRAFANA_PASSWORD 必填：未配置 Secret 时监控栈拒绝启动，主服务不受影响）
-            GRAFANA_USER=${{ secrets.GRAFANA_USER || 'admin' }}
-            GRAFANA_PASSWORD=${{ secrets.GRAFANA_PASSWORD }}
-            # 三种模型端点独立配置；未配置时回退百炼官方端点。
-            AI_CHAT_BASE_URL=${{ secrets.AI_CHAT_BASE_URL || secrets.AI_DASHSCOPE_BASE_URL || 'https://dashscope.aliyuncs.com/compatible-mode' }}
-            AI_EMBEDDING_BASE_URL=${{ secrets.AI_EMBEDDING_BASE_URL || 'https://dashscope.aliyuncs.com/compatible-mode' }}
-            AI_RERANK_ENDPOINT=${{ secrets.AI_RERANK_ENDPOINT || 'https://dashscope.aliyuncs.com/api/v1/services/rerank/text-rerank/text-rerank' }}
-            # 定时 RAG 评测：默认关闭（与 application.yml / compose / .env.example 对齐）；
-            # 确需开启时通过仓库 Variables 覆盖
-            EVAL_SCHEDULE_ENABLED=${{ vars.EVAL_SCHEDULE_ENABLED || 'false' }}
-            EOF
+            mv deployment.env .env
             chmod 600 .env
 
             # 拉取最新镜像
+            echo "开始拉取镜像"
+            free -h
             docker compose -f docker-compose.prod.yml pull
+            echo "镜像拉取完成"
 
             # 启动并等待各容器健康检查通过
+            echo "开始启动容器并等待健康检查"
+            free -h
             if ! docker compose -f docker-compose.prod.yml up -d --wait --wait-timeout 600; then
               echo "新版本启动失败，尝试回滚"
               if [ -n "$PREV_TAG" ]; then
@@ -320,6 +390,11 @@ jobs:
             docker image prune -f
 
             echo "部署成功！"
+
+      - name: 清理 Runner 临时环境文件
+        if: always()
+        run: |
+          rm -f deployment.env docker-config.json
 
   # ==================== 部署结果检查 ====================
   notify:
