@@ -32,10 +32,6 @@ import java.util.stream.Collectors;
  * - 对回答质量要求较高的场景
  * - 需要精准匹配的场景
  * 
- * 推荐的免费 ReRank API：
- * 1. Jina Reranker: https://jina.ai/reranker/ (免费 1 万 token)
- * 2. Cohere Rerank: https://cohere.com/rerank (免费 API)
- * 
  * @author guanwx
  */
 @Slf4j
@@ -47,12 +43,6 @@ public class RerankService {
      */
     @Value("${spring.ai.rerank.enabled:false}")
     private boolean rerankEnabled;
-
-    /**
-     * ReRank API 类型: dashscope / jina / cohere / mock
-     */
-    @Value("${spring.ai.rerank.provider:jina}")
-    private String rerankProvider;
 
     /**
      * DashScope ReRank API Endpoint（北京地域）
@@ -71,30 +61,6 @@ public class RerankService {
      */
     @Value("${spring.ai.rerank.dashscope.model:qwen3-rerank}")
     private String dashScopeModel;
-
-    /**
-     * Jina Rerank API Endpoint
-     */
-    @Value("${spring.ai.rerank.jina.endpoint:https://api.jina.ai/v1/rerank}")
-    private String jinaEndpoint;
-
-    /**
-     * Jina API Key
-     */
-    @Value("${spring.ai.rerank.jina.api-key:}")
-    private String jinaApiKey;
-
-    /**
-     * Cohere API Endpoint
-     */
-    @Value("${spring.ai.rerank.cohere.endpoint:https://api.cohere.ai/v1/rerank}")
-    private String cohereEndpoint;
-
-    /**
-     * Cohere API Key
-     */
-    @Value("${spring.ai.rerank.cohere.api-key:}")
-    private String cohereApiKey;
 
     /**
      * ReRank 返回的 Top N 结果
@@ -161,20 +127,14 @@ public class RerankService {
         }
 
         try {
-            List<Document> reranked = switch (rerankProvider.toLowerCase(Locale.ROOT)) {
-                case "dashscope" -> rerankWithDashScope(query, candidates);
-                case "jina" -> rerankWithJina(query, candidates);
-                case "cohere" -> rerankWithCohere(query, candidates);
-                case "mock" -> rerankWithMock(query, candidates);
-                default -> throw new IllegalArgumentException("不支持的 ReRank provider: " + rerankProvider);
-            };
+            List<Document> reranked = rerankWithDashScope(query, candidates);
             circuitOpenUntil = 0;
             return reranked;
         } catch (Exception e) {
             long cooldownMs = TimeUnit.SECONDS.toMillis(Math.max(1, circuitBreakerSeconds));
             circuitOpenUntil = System.currentTimeMillis() + cooldownMs;
-            ragMetrics.recordRerankFailure(rerankProvider);
-            log.warn("ReRank 调用失败，{} 秒内保留原始召回顺序。provider: {}", circuitBreakerSeconds, rerankProvider, e);
+            ragMetrics.recordRerankFailure("dashscope");
+            log.warn("DashScope ReRank 调用失败，{} 秒内保留原始召回顺序", circuitBreakerSeconds, e);
             return candidates;
         }
     }
@@ -245,110 +205,6 @@ public class RerankService {
     }
 
     /**
-     * 使用 Jina Rerank API 进行重排序
-     * 
-     * API 文档: https://jina.ai/reranker/
-     * 
-     * 请求格式:
-     * {
-     *   "model": "jina-reranker-v2-base-multilingual",
-     *   "query": "用户查询",
-     *   "documents": ["文档1内容", "文档2内容", ...],
-     *   "top_n": 3
-     * }
-     * 
-     * 响应格式:
-     * {
-     *   "results": [
-     *     {"index": 0, "relevance_score": 0.95},
-     *     {"index": 1, "relevance_score": 0.85},
-     *     ...
-     *   ]
-     * }
-     */
-    private List<Document> rerankWithJina(String query, List<Document> candidates) {
-        if (jinaApiKey == null || jinaApiKey.isEmpty()) {
-            throw new IllegalStateException("Jina API Key 未配置");
-        }
-        if (restTemplate == null) {
-            throw new IllegalStateException("ReRank HTTP 客户端未配置");
-        }
-
-        // 准备请求
-        Map<String, Object> requestBody = new HashMap<>();
-        requestBody.put("model", "jina-reranker-v2-base-multilingual");
-        requestBody.put("query", query);
-        List<Object> documentList = candidates.stream()
-                .map(doc -> (Object) doc.getText())
-                .collect(Collectors.toList());
-        requestBody.put("documents", documentList);
-        requestBody.put("top_n", Math.min(rerankTopN, candidates.size()));
-
-        // 设置请求头
-        HttpHeaders headers = new HttpHeaders();
-        headers.setContentType(MediaType.APPLICATION_JSON);
-        headers.setBearerAuth(jinaApiKey);
-
-        HttpEntity<Map<String, Object>> request = new HttpEntity<>(requestBody, headers);
-
-        // 发送请求
-        ResponseEntity<Map<String, Object>> response = restTemplate.exchange(
-                jinaEndpoint,
-                HttpMethod.POST,
-                request,
-                new ParameterizedTypeReference<>() { }
-        );
-
-        List<Document> rerankedDocs = parseResults(response.getBody(), candidates);
-        log.info("Jina ReRank 完成 - 输入: {}, 输出: {}", candidates.size(), rerankedDocs.size());
-        return rerankedDocs;
-    }
-
-    /**
-     * 使用 Cohere Rerank API 进行重排序
-     * 
-     * API 文档: https://docs.cohere.com/docs/reranking
-     */
-    private List<Document> rerankWithCohere(String query, List<Document> candidates) {
-        if (cohereApiKey == null || cohereApiKey.isEmpty()) {
-            throw new IllegalStateException("Cohere API Key 未配置");
-        }
-        if (restTemplate == null) {
-            throw new IllegalStateException("ReRank HTTP 客户端未配置");
-        }
-
-        // 准备请求
-        Map<String, Object> requestBody = new HashMap<>();
-        requestBody.put("model", "rerank-multilingual-v3.0");
-        requestBody.put("query", query);
-        List<Object> documentList = candidates.stream()
-                .map(doc -> (Object) doc.getText())
-                .collect(Collectors.toList());
-        requestBody.put("documents", documentList);
-        requestBody.put("top_n", Math.min(rerankTopN, candidates.size()));
-        requestBody.put("return_documents", false);
-
-        // 设置请求头
-        HttpHeaders headers = new HttpHeaders();
-        headers.setContentType(MediaType.APPLICATION_JSON);
-        headers.set("Authorization", "Bearer " + cohereApiKey);
-
-        HttpEntity<Map<String, Object>> request = new HttpEntity<>(requestBody, headers);
-
-        // 发送请求
-        ResponseEntity<Map<String, Object>> response = restTemplate.exchange(
-                cohereEndpoint,
-                HttpMethod.POST,
-                request,
-                new ParameterizedTypeReference<>() { }
-        );
-
-        List<Document> rerankedDocs = parseResults(response.getBody(), candidates);
-        log.info("Cohere ReRank 完成 - 输入: {}, 输出: {}", candidates.size(), rerankedDocs.size());
-        return rerankedDocs;
-    }
-
-    /**
      * 解析 ReRank 响应的 results 列表：按 index 映射回候选文档，校验索引越界与重复，截断到 topN。
      */
     private List<Document> parseResults(Map<String, Object> responseBody, List<Document> candidates) {
@@ -395,134 +251,4 @@ public class RerankService {
                 .build();
     }
 
-    /**
-     * Mock ReRank 实现（用于测试或 API 不可用时）
-     * 
-     * 实现思路：
-     * 1. 计算 query 和 document 的关键词重合度
-     * 2. 结合语义相似度（如果有embedding）
-     * 3. 返回排序后的结果
-     */
-    private List<Document> rerankWithMock(String query, List<Document> candidates) {
-        String[] queryWords = query.toLowerCase().split("\\s+");
-        
-        // 计算每个文档的得分
-        List<Map.Entry<Document, Double>> scoredDocs = new ArrayList<>();
-        
-        for (Document doc : candidates) {
-            String content = (doc.getText() != null ? doc.getText() : "").toLowerCase();
-            String title = doc.getMetadata().getOrDefault("title", "").toString().toLowerCase();
-            
-            double score = 0.0;
-            
-            // 1. 标题关键词匹配（权重更高）
-            for (String word : queryWords) {
-                if (title.contains(word)) {
-                    score += 2.0; // 标题匹配权重
-                }
-            }
-            
-            // 2. 内容关键词匹配
-            for (String word : queryWords) {
-                if (content.contains(word)) {
-                    score += 1.0; // 内容匹配权重
-                }
-                // 统计词频
-                int count = 0;
-                int index = 0;
-                while ((index = content.indexOf(word, index)) != -1) {
-                    count++;
-                    index += word.length();
-                }
-                score += count * 0.1; // 词频加分
-            }
-            
-            // 3. 开头匹配加分（文档开头的内容通常更重要）
-            String first100 = content.length() > 100 ? content.substring(0, 100) : content;
-            for (String word : queryWords) {
-                if (first100.contains(word)) {
-                    score += 0.5;
-                }
-            }
-            
-            scoredDocs.add(new AbstractMap.SimpleEntry<>(doc, score));
-        }
-        
-        // 按得分排序
-        scoredDocs.sort((a, b) -> Double.compare(b.getValue(), a.getValue()));
-        
-        // 取 Top N，并把无上限的命中分归一化到 0~1 的相关性分数
-        List<Document> result = scoredDocs.stream()
-                .limit(rerankTopN)
-                .map(entry -> withRelevanceScore(entry.getKey(), normalizeMockScore(entry.getValue())))
-                .collect(Collectors.toList());
-        
-        log.info("Mock ReRank 完成 - 输入: {}, 输出: {}", candidates.size(), result.size());
-        return result;
-    }
-
-    /**
-     * 把 Mock 的累加命中分映射到 0~1：score / (score + 1)，保证与真实重排分同一量纲。
-     */
-    private double normalizeMockScore(double rawScore) {
-        return rawScore <= 0 ? 0.0 : rawScore / (rawScore + 1.0);
-    }
-
-    /**
-     * 计算文档的相关性分数（用于调试和分析）
-     */
-    public Map<String, Double> calculateRelevanceScores(String query, List<Document> candidates) {
-        Map<String, Double> scores = new LinkedHashMap<>();
-        
-        for (Document doc : candidates) {
-            String docId = doc.getId();
-            String content = (doc.getText() != null ? doc.getText() : "").toLowerCase();
-            String title = doc.getMetadata().getOrDefault("title", "").toString().toLowerCase();
-            
-            String[] queryWords = query.toLowerCase().split("\\s+");
-            double score = 0.0;
-            
-            // 标题匹配
-            for (String word : queryWords) {
-                if (title.contains(word)) score += 2.0;
-            }
-            
-            // 内容匹配
-            for (String word : queryWords) {
-                if (content.contains(word)) score += 1.0;
-            }
-            
-            scores.put(docId, score);
-        }
-        
-        return scores;
-    }
-
-    /**
-     * 获取 ReRank 配置信息（用于调试）
-     */
-    public String getConfigInfo() {
-        StringBuilder info = new StringBuilder();
-        info.append("=== ReRank 配置 ===\n");
-        info.append(String.format("启用状态: %s\n", rerankEnabled ? "启用" : "禁用"));
-        info.append(String.format("Provider: %s\n", rerankProvider));
-        info.append(String.format("TopN: %d\n", rerankTopN));
-        
-        if ("dashscope".equalsIgnoreCase(rerankProvider)) {
-            info.append(String.format("DashScope Endpoint: %s\n", dashScopeEndpoint));
-            info.append(String.format("DashScope Model: %s\n", dashScopeModel));
-            info.append(String.format("DashScope API Key: %s\n",
-                    dashScopeApiKey != null && !dashScopeApiKey.isEmpty() ? "已配置" : "未配置"));
-        } else if ("jina".equalsIgnoreCase(rerankProvider)) {
-            info.append(String.format("Jina Endpoint: %s\n", jinaEndpoint));
-            info.append(String.format("Jina API Key: %s\n", 
-                    jinaApiKey != null && !jinaApiKey.isEmpty() ? "已配置" : "未配置"));
-        } else if ("cohere".equalsIgnoreCase(rerankProvider)) {
-            info.append(String.format("Cohere Endpoint: %s\n", cohereEndpoint));
-            info.append(String.format("Cohere API Key: %s\n", 
-                    cohereApiKey != null && !cohereApiKey.isEmpty() ? "已配置" : "未配置"));
-        }
-        
-        return info.toString();
-    }
 }

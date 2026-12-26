@@ -46,22 +46,8 @@ class RerankServiceTest {
     }
 
     @Test
-    void missingProviderCredentialsPreserveCandidatesWithoutMockReranking() {
+    void missingDashScopeCredentialsPreserveCandidates() {
         ReflectionTestUtils.setField(service, "rerankEnabled", true);
-        ReflectionTestUtils.setField(service, "rerankProvider", "jina");
-        ReflectionTestUtils.setField(service, "jinaApiKey", "");
-        ReflectionTestUtils.setField(service, "rerankTopN", 1);
-
-        List<Document> results = service.rerank("query", sampleCandidates());
-
-        assertEquals(sampleCandidates(), results);
-        verify(restTemplate, never()).exchange(any(), any(), any(), any(ParameterizedTypeReference.class));
-    }
-
-    @Test
-    void unknownProviderPreservesCandidatesInsteadOfFallingBackToMock() {
-        ReflectionTestUtils.setField(service, "rerankEnabled", true);
-        ReflectionTestUtils.setField(service, "rerankProvider", "unknown");
         ReflectionTestUtils.setField(service, "rerankTopN", 1);
 
         List<Document> results = service.rerank("query", sampleCandidates());
@@ -73,7 +59,6 @@ class RerankServiceTest {
     @Test
     void rerankTopNZeroThrowsIllegalArgumentException() {
         ReflectionTestUtils.setField(service, "rerankEnabled", true);
-        ReflectionTestUtils.setField(service, "rerankProvider", "dashscope");
         ReflectionTestUtils.setField(service, "dashScopeApiKey", "sk-test");
         ReflectionTestUtils.setField(service, "rerankTopN", 0);
 
@@ -86,7 +71,6 @@ class RerankServiceTest {
     @Test
     void dashscopeSuccessfullyParsesResponseAndReordersByRelevance() {
         ReflectionTestUtils.setField(service, "rerankEnabled", true);
-        ReflectionTestUtils.setField(service, "rerankProvider", "dashscope");
         ReflectionTestUtils.setField(service, "dashScopeApiKey", "sk-test");
         ReflectionTestUtils.setField(service, "rerankTopN", 2);
 
@@ -123,7 +107,6 @@ class RerankServiceTest {
     @Test
     void dashscopeExceptionFallsBackToOriginalOrderAndTriggersCircuitBreaker() {
         ReflectionTestUtils.setField(service, "rerankEnabled", true);
-        ReflectionTestUtils.setField(service, "rerankProvider", "dashscope");
         ReflectionTestUtils.setField(service, "dashScopeApiKey", "sk-test");
         ReflectionTestUtils.setField(service, "rerankTopN", 2);
         ReflectionTestUtils.setField(service, "circuitBreakerSeconds", 60L);

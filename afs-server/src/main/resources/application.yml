@@ -69,7 +69,6 @@ spring:
     # ReRank 使用独立 HTTP endpoint，不跟随 OpenAI 兼容接口地址。
     rerank:
       enabled: true
-      provider: dashscope
       candidate-top-k: 20
       top-n: 5
       # ReRank 失败后的熔断冷却时间，期间直接使用原始召回顺序。
@@ -78,12 +77,6 @@ spring:
         endpoint: ${AI_RERANK_ENDPOINT:https://dashscope.aliyuncs.com/api/v1/services/rerank/text-rerank/text-rerank}
         api-key: ${AI_RERANK_API_KEY:${AI_DASHSCOPE_API_KEY:}}
         model: ${AI_RERANK_MODEL:qwen3-rerank}
-      jina:
-        endpoint: https://api.jina.ai/v1/rerank
-        api-key: ${JINA_API_KEY:}
-      cohere:
-        endpoint: https://api.cohere.ai/v1/rerank
-        api-key: ${COHERE_API_KEY:}
     vectorstore:
       pgvector:
         index-type: HNSW
